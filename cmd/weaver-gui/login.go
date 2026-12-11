@@ -168,21 +168,21 @@ func (a *app) loginStatus(c *ui.Context, p *loginPanel) {
 	if reason == "" {
 		reason = "服务没有给出原因"
 	}
-	display.Text(c, reason, display.TextProps{Type: display.TextSecondary, FontSize: 12})
+	display.Text(c, reason, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 }
 
 // loginLink offers the link the command wanted to open: in the system browser
 // or copied, for a browser of the user's choice.
 func (a *app) loginLink(c *ui.Context, p *loginPanel) {
 	if p.Link == "" {
-		display.Text(c, "等待登录命令给出链接…", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+		display.Text(c, "等待登录命令给出链接…", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 		return
 	}
 	tk := theme.TokensOf(c)
 	link := p.Link
 	ui.Column(c).Padding(12).Gap(8).Radius(tk.BorderRadius).Background(tk.FillTertiary).Children(func() {
 		display.Text(c, "登录链接", display.TextProps{Strong: true})
-		display.Text(c, link, display.TextProps{Code: true, FontSize: 12}).MaxLines(4)
+		display.Text(c, link, display.TextProps{Code: true, FontSize: detailFontSize}).MaxLines(4)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			open := action.Button(c, "在浏览器打开", action.ButtonProps{Variant: action.Primary, Size: theme.Small})
 			open.Disabled(a.busy[loginOpenKey(p.ID)])
@@ -196,7 +196,7 @@ func (a *app) loginLink(c *ui.Context, p *loginPanel) {
 				a.showToast("已复制链接")
 			}
 		})
-		display.Text(c, "在本机浏览器里完成授权后，登录命令会结束，这里随即重新检查。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+		display.Text(c, "在本机浏览器里完成授权后，登录命令会结束，这里随即重新检查。", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 		fieldError(c, a.errors[loginOpenKey(p.ID)])
 	})
 }
@@ -212,7 +212,7 @@ func (a *app) loginTerminal(c *ui.Context, p *loginPanel) {
 func (a *app) loginFallback(c *ui.Context, p *loginPanel) {
 	tk := theme.TokensOf(c)
 	ui.Column(c).Padding(12).Gap(8).Radius(tk.BorderRadius).Background(tk.FillTertiary).Children(func() {
-		display.Text(c, "内嵌终端不可用："+p.Fallback, display.TextProps{Type: display.TextWarning, FontSize: 12})
+		display.Text(c, "内嵌终端不可用："+p.Fallback, display.TextProps{Type: display.TextWarning, FontSize: detailFontSize})
 		display.Text(c, "在终端里运行：", display.TextProps{})
 		ui.Row(c).Padding(10, 12).Radius(tk.BorderRadius).Background(tk.FillSecondary).Children(func() {
 			display.Text(c, p.Command, display.TextProps{Code: true})

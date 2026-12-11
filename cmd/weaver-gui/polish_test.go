@@ -136,6 +136,18 @@ func TestAccountActionsFitCommonWidths(t *testing.T) {
 // "本月没有运行" stays whole inside its column, and every "配置" link starts
 // on the same left edge as the amount or hint above it.
 func TestAccountUsageCellsKeepCopyInsideColumn(t *testing.T) {
+	const emptyUsage = "本月没有运行"
+	sample := ui.NewTester(func(c *ui.Context) {
+		desktopTheme.Apply(c)
+		c.SetZoom(desktopZoom)
+		ui.Column(c).AlignItems(ui.Start).Children(func() {
+			ui.Text(c, emptyUsage).FontSize(detailFontSize)
+		})
+	}, 360, 80)
+	unclipped, ok := sample.Find(emptyUsage)
+	if !ok {
+		t.Fatal("找不到用量说明的字号样本")
+	}
 	aligned := func(a, b float32) bool {
 		diff := a - b
 		return diff > -1.5 && diff < 1.5
@@ -161,13 +173,12 @@ func TestAccountUsageCellsKeepCopyInsideColumn(t *testing.T) {
 			if width >= 1600 && nextHeader.X-header.X < 280 {
 				t.Fatalf("%d 宽时用量/额度列仍过窄：%.0f", width, nextHeader.X-header.X)
 			}
-			empty, ok := tt.Find("本月没有运行")
+			empty, ok := tt.Find(emptyUsage)
 			if !ok {
 				t.Fatalf("找不到没有运行的文案：%q", tt.Texts())
 			}
-			// Six 11px characters measure 66; anything under 65 is a cut.
-			if empty.W < 65 {
-				t.Fatalf("本月没有运行被截断：%+v", empty)
+			if empty.H+0.5 < unclipped.H || empty.W+0.5 < unclipped.W {
+				t.Fatalf("用量说明字号过小或文字被截断：%+v，完整文本应为 %+v", empty, unclipped)
 			}
 			if empty.X+empty.W > columnRight+0.5 {
 				t.Fatalf("本月没有运行越过列宽 %.0f：%+v", columnRight, empty)
@@ -356,4 +367,61 @@ func TestTaskEmptyState(t *testing.T) {
 	a.page = "任务"
 	tt := ui.NewTester(a.view, 1280, 820)
 	tasksWait(t, tt, "还没有任务", 5*time.Second)
+}
+
+// The navigation stays on the left while each page limits how far readers
+// have to scan between the first column and the actions on a wide display.
+func TestWideDesktopEnlargesReadingAndSidebar(t *testing.T) {
+	f := newAccountService(t)
+	a := testApp(t, &f.fakeService)
+	tt := ui.NewTester(a.view, 1440, 900)
+	nav := rectOf(t, tt, "账号")
+	body := rectOf(t, tt, "可用候选")
+
+	// A maximized window still leaves room for the title bar and desktop panel.
+	tt.SetSize(2560, 1339)
+	wideNav := rectOf(t, tt, "账号")
+	wideBody := rectOf(t, tt, "可用候选")
+	if wideNav.W < 390 || wideNav.H < nav.H*1.5 {
+		t.Errorf("宽屏导航点击区 %.0f×%.0f，普通窗口 %.0f×%.0f", wideNav.W, wideNav.H, nav.W, nav.H)
+	}
+	if wideBody.H < body.H*1.18 {
+		t.Errorf("宽屏文字行高 %.1f，普通窗口 %.1f", wideBody.H, body.H)
+	}
+
+	tt.SetSize(1440, 900)
+	if restored := rectOf(t, tt, "账号"); restored != nav {
+		t.Errorf("还原窗口后导航位置为 %+v，原位置为 %+v", restored, nav)
+	}
+}
+
+func TestWideDesktopCentersPageContent(t *testing.T) {
+	f := newAccountService(t)
+	a := testApp(t, &f.fakeService)
+	tt := ui.NewTester(a.view, 2560, 1440)
+
+	for _, page := range []struct {
+		name     string
+		left     string
+		right    string
+		maxWidth float32
+	}{
+		{"概览", "并行占用", "可用候选", 1470},
+		{"账号", "Claude 5x Max", "接入账号", 1710},
+	} {
+		if page.name != "概览" {
+			click(t, tt, page.name)
+		}
+		left := rectOf(t, tt, page.left).X
+		rightRect := rectOf(t, tt, page.right)
+		right := rightRect.X + rightRect.W
+		if span := right - left; span < 900 || span > page.maxWidth {
+			t.Errorf("%s 内容宽度 %.0f，应为 900–%.0f", page.name, span, page.maxWidth)
+		}
+		nav := rectOf(t, tt, "设置")
+		wantCenter := (nav.X + nav.W + 2560) / 2
+		if center := (left + right) / 2; center < wantCenter-120 || center > wantCenter+120 {
+			t.Errorf("%s 内容中心为 %.0f，主区中心为 %.0f", page.name, center, wantCenter)
+		}
+	}
 }

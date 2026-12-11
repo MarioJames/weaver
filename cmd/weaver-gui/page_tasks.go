@@ -70,7 +70,7 @@ func (a *app) taskListPage(c *ui.Context, s *taskState) {
 			if len(group) == 0 {
 				continue
 			}
-			display.Text(c, groupNames[i], display.TextProps{Type: display.TextSecondary, FontSize: 12}).Padding(6, 6, 2)
+			display.Text(c, groupNames[i], display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).Padding(6, 6, 2)
 			for _, m := range group {
 				a.taskMissionRow(c, s, m, narrow)
 			}
@@ -88,7 +88,7 @@ const (
 func (a *app) taskListHead(c *ui.Context) {
 	tk := theme.TokensOf(c)
 	label := func(text string, width float32) {
-		t := ui.Text(c, text).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+		t := ui.Text(c, text).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine()
 		if width > 0 {
 			t.Width(width).Shrink(0)
 		} else {
@@ -97,12 +97,12 @@ func (a *app) taskListHead(c *ui.Context) {
 	}
 	ui.Row(c).Padding(0, 12).Gap(12).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Width(32).Shrink(0)
-		ui.Row(c).Grow(1.4).Basis(0).MinWidth(0).Children(func() { ui.Text(c, "任务").FontSize(12).TextColor(tk.TextTertiary) })
+		ui.Row(c).Grow(1.4).Basis(0).MinWidth(0).Children(func() { ui.Text(c, "任务").FontSize(detailFontSize).TextColor(tk.TextTertiary) })
 		label("状态", taskColStatus)
 		label("进度", taskColProgress)
-		ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() { ui.Text(c, "当前动态").FontSize(12).TextColor(tk.TextTertiary) })
+		ui.Row(c).Grow(1).Basis(0).MinWidth(0).Children(func() { ui.Text(c, "当前动态").FontSize(detailFontSize).TextColor(tk.TextTertiary) })
 		label("产物", taskColArtifact)
-		ui.Text(c, "活动").FontSize(12).TextColor(tk.TextTertiary).Width(taskColTime).Shrink(0).TextAlign(ui.End)
+		ui.Text(c, "活动").FontSize(detailFontSize).TextColor(tk.TextTertiary).Width(taskColTime).Shrink(0).TextAlign(ui.End)
 	})
 }
 
@@ -123,9 +123,9 @@ func taskProgressView(c *ui.Context, m taskMission) {
 	tk := theme.TokensOf(c)
 	progress, cancelled := taskProgress(m)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, progress).FontSize(13).TextColor(tk.Text).SingleLine().FontFeatures("tnum")
+		ui.Text(c, progress).FontSize(labelFontSize).TextColor(tk.Text).SingleLine().FontFeatures("tnum")
 		if cancelled != "" {
-			ui.Text(c, cancelled).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+			ui.Text(c, cancelled).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine()
 		}
 	})
 }
@@ -146,7 +146,7 @@ func taskActivityView(c *ui.Context, m taskMission, lines int) {
 		if attention {
 			display.Icon(c, lucide.TriangleAlert(), display.IconProps{Size: display.IconSmall}).TextColor(color).Margin(2, 0, 0, 0).Shrink(0)
 		}
-		ui.Text(c, m.Activity).FontSize(13).TextColor(color).MaxLines(lines).Grow(1).Basis(0).MinWidth(0)
+		ui.Text(c, m.Activity).FontSize(labelFontSize).TextColor(color).MaxLines(lines).Grow(1).Basis(0).MinWidth(0)
 	})
 }
 
@@ -164,8 +164,8 @@ func (a *app) taskMissionRow(c *ui.Context, s *taskState, m taskMission, narrow 
 	at := taskActivity(m.LastActivityAt, time.Now())
 	title := func(lines int) {
 		ui.Column(c).Grow(1.4).Basis(0).MinWidth(0).Gap(3).Children(func() {
-			ui.Text(c, m.Title).FontSize(14).FontWeight(500).TextColor(tk.Text).MaxLines(lines)
-			ui.Text(c, taskMissionSubtitle(m)).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+			ui.Text(c, m.Title).FontSize(labelFontSize).FontWeight(500).TextColor(tk.Text).MaxLines(lines)
+			ui.Text(c, taskMissionSubtitle(m)).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine()
 		})
 	}
 	ui.Column(c.Key(m.ID)).Gap(4).Children(func() {
@@ -180,8 +180,8 @@ func (a *app) taskMissionRow(c *ui.Context, s *taskState, m taskMission, narrow 
 				ui.Column(c).PaddingStart(44).Gap(6).Children(func() {
 					ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
 						taskProgressView(c, m)
-						ui.Text(c, artifacts).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
-						ui.Text(c, at).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+						ui.Text(c, artifacts).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine()
+						ui.Text(c, at).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine()
 					})
 					taskActivityView(c, m, 2)
 				})
@@ -198,8 +198,8 @@ func (a *app) taskMissionRow(c *ui.Context, s *taskState, m taskMission, narrow 
 					ui.Row(c).Width(taskColStatus).Shrink(0).Children(func() { taskStatusTag(c, m) })
 					ui.Row(c).Width(taskColProgress).Shrink(0).Children(func() { taskProgressView(c, m) })
 					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { taskActivityView(c, m, 1) })
-					ui.Text(c, artifacts).FontSize(12).TextColor(tk.TextTertiary).SingleLine().Width(taskColArtifact).Shrink(0)
-					ui.Text(c, at).FontSize(12).TextColor(tk.TextTertiary).SingleLine().Width(taskColTime).Shrink(0).TextAlign(ui.End)
+					ui.Text(c, artifacts).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Width(taskColArtifact).Shrink(0)
+					ui.Text(c, at).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Width(taskColTime).Shrink(0).TextAlign(ui.End)
 				})
 				if row.Clicked() {
 					a.selectTask(s, m.ID)

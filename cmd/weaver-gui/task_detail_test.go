@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -50,8 +51,10 @@ func indexOf(tt *ui.Tester, sub string) int {
 	return -1
 }
 
-// lines is the most text rows a box of this height can hold.
-func lines(r ui.Rect, size, lineHeight float32) int { return int((r.H + 1) / (size * lineHeight)) }
+// Find reports window DIPs, including the desktop zoom.
+func lines(r ui.Rect, size, lineHeight float32) int {
+	return int(math.Round(float64(r.H / (size * lineHeight * desktopZoom))))
+}
 
 // A4, A20: the dispatch is one card; operations stay folded; the conversation starts with the first message.
 func TestTaskDetailDispatchAndOrder(t *testing.T) {
@@ -103,14 +106,14 @@ func TestTaskDetailReturnedResultAccepted(t *testing.T) {
 		t.Fatalf("顺序不对：退回 %d 发言 %d 结果 %d 采纳 %d\n%q", returned, meta, result, accepted, tt.Texts())
 	}
 	quote := rectOf(t, tt, taskPlainText(note))
-	if n := lines(quote, 13, 1.6); n != 2 {
+	if n := lines(quote, labelFontSize, 1.6); n != 2 {
 		t.Errorf("退回意见 %d 行，want 2（%+v）", n, quote)
 	}
 	text := rectOf(t, tt, taskPlainText(strings.Split(`我会按退回意见，只修改任务页文件及对应测试，核对状态文案、行样式和报告摘要后重跑检查、覆盖三张截图。本次仅修改 page_tasks.go、task_models.go、task_page_test.go：分开主任务与包状态映射：包显示「运行中」，主任务保留「进行中」。
 
 - 列表行进度改为 18 / 19
 - 归档移到详情页右上角`, "\n")[0]+"\n\n"+"- 列表行进度改为 18 / 19\n- 归档移到详情页右上角"))
-	if n := lines(text, 14, 1.6); n != 3 {
+	if n := lines(text, bodyFontSize, 1.6); n != 3 {
 		t.Errorf("子 Agent 对话框 %d 行，want 3", n)
 	}
 }
@@ -215,7 +218,7 @@ func TestTaskFullTextDrawer(t *testing.T) {
 		t.Fatalf("mission.text：%+v", calls)
 	}
 	bubble := taskPlainText("仅新增 cmd/weaver-gui/ 下 9 个文件：应用入口、状态与路由、RPC 客户端、共用组件、概览页、设置页、两个占位页及测试。完成两秒轮询、离线恢复、设置保存与错误回退、引擎控制及服务/技能操作。验证结果：go vet 通过，race 测试通过。")
-	if n := lines(rectOf(t, tt, bubble), 14, 1.6); n > 3 {
+	if n := lines(rectOf(t, tt, bubble), bodyFontSize, 1.6); n > 3 {
 		t.Errorf("对话框被撑开到 %d 行", n)
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -224,7 +227,7 @@ func TestTaskFullTextDrawer(t *testing.T) {
 	if after := rectOf(t, tt, more); after.Y != anchor.Y {
 		t.Errorf("关闭抽屉后滚动位置变了：%.0f → %.0f", anchor.Y, after.Y)
 	}
-	if n := lines(rectOf(t, tt, bubble), 14, 1.6); n > 3 {
+	if n := lines(rectOf(t, tt, bubble), bodyFontSize, 1.6); n > 3 {
 		t.Errorf("关闭后对话框 %d 行", n)
 	}
 }
@@ -246,7 +249,7 @@ func TestTaskLongOwnerSpeech(t *testing.T) {
 	f, _, tt := detailTester(t, 1180)
 	preview := taskPlainText(fxLongReply)
 	r := rectOf(t, tt, preview)
-	if n := lines(r, 14, 1.6); n != 6 {
+	if n := lines(r, bodyFontSize, 1.6); n != 6 {
 		t.Errorf("父 Agent 对话框 %d 行，want 6", n)
 	}
 	tasksContains(t, tt, "查看全文 · 1472 字")

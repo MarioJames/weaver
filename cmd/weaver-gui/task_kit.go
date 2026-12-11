@@ -81,15 +81,15 @@ func taskMessage(c *ui.Context, h taskMessageHeader, body func()) {
 func taskIdentity(c *ui.Context, h taskMessageHeader) {
 	tk := theme.TokensOf(c)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, h.Name).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine().Shrink(0)
+		ui.Text(c, h.Name).FontSize(labelFontSize).FontWeight(600).TextColor(tk.Text).SingleLine().Shrink(0)
 		if h.Role != "" {
 			taskRoleTag(c, h.Role)
 		}
 		if h.Meta != "" {
-			ui.Text(c, h.Meta).FontSize(12).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
+			ui.Text(c, h.Meta).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
 		}
 		if h.Time != "" {
-			ui.Text(c, h.Time).FontSize(12).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
+			ui.Text(c, h.Time).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(0)
 		}
 	})
 }
@@ -100,7 +100,7 @@ func taskBubble(c *ui.Context, body func()) {
 }
 
 func taskText(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(14).LineHeight(1.6).TextColor(theme.TokensOf(c).Text)
+	return ui.Text(c, text).FontSize(bodyFontSize).LineHeight(1.6).TextColor(theme.TokensOf(c).Text)
 }
 
 func taskUser(c *ui.Context, at, text string) { taskUserMessage(c, at, text, 0, 0, false) }
@@ -110,7 +110,7 @@ func taskUser(c *ui.Context, at, text string) { taskUserMessage(c, at, text, 0, 
 func taskUserMessage(c *ui.Context, at, text string, maxLines, chars int, clipped bool) (more bool) {
 	tk := theme.TokensOf(c)
 	ui.Column(c).FillWidth().AlignItems(ui.End).Gap(6).Children(func() {
-		ui.Text(c, "你 · "+at).FontSize(12).TextColor(tk.TextQuaternary)
+		ui.Text(c, "你 · "+at).FontSize(detailFontSize).TextColor(tk.TextTertiary)
 		ui.Column(c).MaxWidth(560).MinWidth(0).Padding(10, 14).Radius(14, 4, 14, 14).Background(tk.FillSecondary).Gap(8).Children(func() {
 			if maxLines > 0 {
 				more = taskPreviewChars(c, text, maxLines, chars, clipped)
@@ -127,7 +127,7 @@ func taskMore(c *ui.Context, label string) bool {
 	row := ui.Row(c).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	row.Children(func() {
 		display.Icon(c, lucide.FileText(), display.IconProps{Size: display.IconSmall}).TextColor(tk.TextSecondary)
-		ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(tk.TextSecondary)
+		ui.Text(c, label).FontSize(detailFontSize).FontWeight(500).TextColor(tk.TextSecondary)
 	})
 	return row.Clicked()
 }
@@ -189,7 +189,7 @@ func taskOperations(c *ui.Context, expanded *bool, label string, steps []taskOpe
 			icon = lucide.ChevronDown()
 		}
 		display.Icon(c, icon, display.IconProps{Size: display.IconSmall}).TextColor(tk.TextQuaternary)
-		ui.Text(c, label).FontSize(12).TextColor(tk.TextTertiary)
+		ui.Text(c, label).FontSize(detailFontSize).TextColor(tk.TextTertiary)
 	})
 	if row.Clicked() {
 		*expanded = !*expanded
@@ -200,8 +200,8 @@ func taskOperations(c *ui.Context, expanded *bool, label string, steps []taskOpe
 	ui.Column(c).Gap(6).PaddingStart(20).Children(func() {
 		for i, s := range steps {
 			ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, s.Tool).FontSize(12).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
-				ui.Text(c, s.Summary).FontSize(12).TextColor(tk.TextSecondary).SingleLine().Grow(1).Basis(0).MinWidth(0)
+				ui.Text(c, s.Tool).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(0)
+				ui.Text(c, s.Summary).FontSize(detailFontSize).TextColor(tk.TextSecondary).SingleLine().Grow(1).Basis(0).MinWidth(0)
 			})
 		}
 	})
@@ -243,12 +243,12 @@ func taskProcessRowEnd(c *ui.Context, icon *ui.SVG, tone taskTone, action, targe
 		ui.Column(c).Width(32).Shrink(0).AlignItems(ui.Center).Children(func() { taskChip(c, icon, tone) })
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(6).Padding(2, 0, 0).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, action).FontSize(13).TextColor(tk.TextSecondary).SingleLine()
+				ui.Text(c, action).FontSize(labelFontSize).TextColor(tk.TextSecondary).SingleLine()
 				if target != "" {
-					ui.Text(c, target).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
+					ui.Text(c, target).FontSize(labelFontSize).FontWeight(600).TextColor(tk.Text).SingleLine()
 				}
 				ui.Box(c).Grow(1)
-				ui.Text(c, at).FontSize(12).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
+				ui.Text(c, at).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(0)
 				if end != nil {
 					end()
 				}
@@ -265,7 +265,7 @@ func taskQuote(c *ui.Context, text string, lines int, more string) (clicked bool
 	ui.Row(c).Gap(10).AlignItems(ui.Stretch).Children(func() {
 		ui.Box(c).Width(2).Shrink(0).Radius(1).Background(tk.Border)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
-			t := ui.Text(c, text).FontSize(13).LineHeight(1.6).TextColor(tk.TextSecondary)
+			t := ui.Text(c, text).FontSize(labelFontSize).LineHeight(1.6).TextColor(tk.TextSecondary)
 			if lines > 0 {
 				t.MaxLines(lines)
 			}
@@ -284,7 +284,7 @@ func taskQuoteNote(c *ui.Context, text string, chars, lines int, clipped bool) (
 	ui.Row(c).Gap(10).AlignItems(ui.Stretch).Children(func() {
 		ui.Box(c).Width(2).Shrink(0).Radius(1).Background(tk.Border)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
-			t := ui.Text(c, text).FontSize(13).LineHeight(1.6).TextColor(tk.TextSecondary)
+			t := ui.Text(c, text).FontSize(labelFontSize).LineHeight(1.6).TextColor(tk.TextSecondary)
 			if chars <= 0 {
 				chars = utf8.RuneCountInString(text)
 			}
@@ -323,7 +323,7 @@ func taskStateDot(c *ui.Context, state string) {
 	tk := theme.TokensOf(c)
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Box(c).Size(6, 6).Shrink(0).Radius(3).Background(taskStateColor(c, state))
-		ui.Text(c, state).FontSize(12).TextColor(tk.TextSecondary).SingleLine().Shrink(0)
+		ui.Text(c, state).FontSize(detailFontSize).TextColor(tk.TextSecondary).SingleLine().Shrink(0)
 	})
 }
 
@@ -333,10 +333,10 @@ func taskRoster(c *ui.Context, icon *ui.SVG, title, summary, at string, rows []t
 		ui.Column(c).Width(32).Shrink(0).AlignItems(ui.Center).Children(func() { taskChip(c, icon, taskToneNeutral) })
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Border(1, tk.BorderSecondary).Radius(12).Clip().Children(func() {
 			ui.Row(c).Padding(10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine().Shrink(0)
-				ui.Text(c, summary).FontSize(12).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, title).FontSize(labelFontSize).FontWeight(600).TextColor(tk.Text).SingleLine().Shrink(0)
+				ui.Text(c, summary).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
 				ui.Box(c).Grow(1)
-				ui.Text(c, at).FontSize(12).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
+				ui.Text(c, at).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(0)
 			})
 			for _, r := range rows {
 				ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.Split)
@@ -347,11 +347,11 @@ func taskRoster(c *ui.Context, icon *ui.SVG, title, summary, at string, rows []t
 					if name == "" {
 						name = r.Key
 					}
-					ui.Text(c, name).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().Width(118).Shrink(0)
-					ui.Text(c, r.Title).FontSize(13).TextColor(tk.TextSecondary).SingleLine().Grow(1).Basis(0).MinWidth(0)
-					ui.Text(c, r.Worker).FontSize(12).TextColor(tk.TextTertiary).SingleLine().Width(142).Shrink(0)
+					ui.Text(c, name).FontSize(labelFontSize).FontWeight(500).TextColor(tk.Text).SingleLine().Width(118).Shrink(0)
+					ui.Text(c, r.Title).FontSize(labelFontSize).TextColor(tk.TextSecondary).SingleLine().Grow(1).Basis(0).MinWidth(0)
+					ui.Text(c, r.Worker).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Width(142).Shrink(0)
 					ui.Column(c).Width(64).Shrink(0).Children(func() { taskStateDot(c, r.State) })
-					ui.Text(c, r.Cost).FontSize(12).TextColor(tk.TextQuaternary).SingleLine().Width(64).Shrink(0).TextAlign(ui.End).FontFeatures("tnum")
+					ui.Text(c, r.Cost).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Width(64).Shrink(0).TextAlign(ui.End).FontFeatures("tnum")
 				})
 				if row.Clicked() {
 					selected = r.Key
@@ -375,28 +375,28 @@ func taskProblem(c *ui.Context, p taskProblemProps) {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Border(1, tk.ErrorBorder).Background(tk.ErrorBg).Radius(12).Clip().Children(func() {
 			ui.Column(c).Padding(10, 14, 12).Gap(6).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, p.Target).FontSize(13).FontWeight(600).TextColor(tk.Text).SingleLine()
+					ui.Text(c, p.Target).FontSize(labelFontSize).FontWeight(600).TextColor(tk.Text).SingleLine()
 					status := p.Status
 					if status == "" {
 						status = "失败"
 					}
-					ui.Text(c, status).FontSize(13).TextColor(tk.ErrorText).SingleLine()
+					ui.Text(c, status).FontSize(labelFontSize).TextColor(tk.ErrorText).SingleLine()
 					if p.Attempt != "" {
 						display.Tag(c, p.Attempt, display.TagProps{Size: theme.Small, Variant: display.TagOutlined})
 					}
 					ui.Box(c).Grow(1)
-					ui.Text(c, p.Time).FontSize(12).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
+					ui.Text(c, p.Time).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(0)
 				})
-				ui.Text(c, p.Reason).FontSize(13).LineHeight(1.6).TextColor(tk.Text).Selectable()
+				ui.Text(c, p.Reason).FontSize(labelFontSize).LineHeight(1.6).TextColor(tk.Text).Selectable()
 			})
 			if len(p.Steps) > 0 {
 				ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.ErrorBorder)
 				ui.Column(c).Padding(10, 14).Gap(8).Background(tk.BgContainer).Children(func() {
 					for i, s := range p.Steps {
 						ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Start).Children(func() {
-							ui.Text(c, s.Time).FontSize(12).TextColor(tk.TextQuaternary).SingleLine().Width(36).Shrink(0).FontFeatures("tnum").Padding(1, 0, 0)
-							ui.Text(c, s.Action).FontSize(13).FontWeight(500).TextColor(tk.Text).SingleLine().Width(64).Shrink(0)
-							ui.Text(c, s.Detail).FontSize(13).LineHeight(1.5).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
+							ui.Text(c, s.Time).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Width(36).Shrink(0).FontFeatures("tnum").Padding(1, 0, 0)
+							ui.Text(c, s.Action).FontSize(labelFontSize).FontWeight(500).TextColor(tk.Text).SingleLine().Width(64).Shrink(0)
+							ui.Text(c, s.Detail).FontSize(labelFontSize).LineHeight(1.5).TextColor(tk.TextSecondary).Grow(1).Basis(0).MinWidth(0)
 						})
 					}
 				})
@@ -431,10 +431,10 @@ func taskDrawer(c *ui.Context, open *bool, p taskDrawerProps) {
 						taskRoleTag(c, p.Header.Role)
 					}
 					if p.Header.Meta != "" {
-						ui.Text(c, p.Header.Meta).FontSize(12).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
+						ui.Text(c, p.Header.Meta).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
 					}
 					if p.Header.Time != "" {
-						ui.Text(c, p.Header.Time).FontSize(12).TextColor(tk.TextQuaternary).SingleLine().Shrink(0)
+						ui.Text(c, p.Header.Time).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(0)
 					}
 				})
 				ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.Split)
@@ -443,12 +443,12 @@ func taskDrawer(c *ui.Context, open *bool, p taskDrawerProps) {
 			case p.Loading:
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					display.Icon(c, lucide.LoaderCircle(), display.IconProps{Size: display.IconSmall}).TextColor(tk.TextSecondary)
-					ui.Text(c, "正在读取全文…").FontSize(13).TextColor(tk.TextSecondary)
+					ui.Text(c, "正在读取全文…").FontSize(labelFontSize).TextColor(tk.TextSecondary)
 				})
 			case p.Error != "":
 				ui.Column(c).Gap(6).Children(func() {
-					ui.Text(c, "读取失败").FontSize(13).TextColor(tk.ErrorText)
-					ui.Text(c, p.Error).FontSize(13).TextColor(tk.TextSecondary).Selectable()
+					ui.Text(c, "读取失败").FontSize(labelFontSize).TextColor(tk.ErrorText)
+					ui.Text(c, p.Error).FontSize(labelFontSize).TextColor(tk.TextSecondary).Selectable()
 				})
 			default:
 				markdown.Markdown(c, p.Markdown, markdown.MarkdownProps{Variant: markdown.Chat})

@@ -68,17 +68,17 @@ func (a *app) usageSpentCell(c *ui.Context, acc account, width float32) {
 		}
 		switch {
 		case m.Cost != nil:
-			display.Text(c, money(*m.Cost), display.TextProps{Strong: true, FontSize: 13})
+			display.Text(c, money(*m.Cost), display.TextProps{Strong: true, FontSize: labelFontSize})
 			note := fmt.Sprintf("%d 次", m.Runs)
 			if m.Unpriced > 0 {
 				note += fmt.Sprintf(" · %d 次未计价", m.Unpriced)
 			}
-			display.Text(c, note, display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(2)
+			display.Text(c, note, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(2)
 		case m.Runs > 0:
-			display.Text(c, tokens(m.InputTokens+m.OutputTokens+m.CacheReadTokens+m.CacheWriteTokens)+" 令牌", display.TextProps{Strong: true, FontSize: 13}).MaxLines(1)
-			display.Text(c, fmt.Sprintf("%d 次 · 未填单价", m.Runs), display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(2)
+			display.Text(c, tokens(m.InputTokens+m.OutputTokens+m.CacheReadTokens+m.CacheWriteTokens)+" 令牌", display.TextProps{Strong: true, FontSize: labelFontSize}).MaxLines(1)
+			display.Text(c, fmt.Sprintf("%d 次 · 未填单价", m.Runs), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(2)
 		default:
-			display.Text(c, "本月没有运行", display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(2)
+			display.Text(c, "本月没有运行", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(2)
 		}
 		a.usageConfigButton(c, acc)
 	})
@@ -110,13 +110,13 @@ func (a *app) usageRemainingCell(c *ui.Context, acc account, width float32) {
 					threshold = *u.AlertBelow
 				}
 				text += fmt.Sprintf(" · 低于 $%g", threshold)
-				display.Text(c, text, display.TextProps{Type: display.TextDanger, FontSize: 12}).MaxLines(2)
+				display.Text(c, text, display.TextProps{Type: display.TextDanger, FontSize: detailFontSize}).MaxLines(2)
 			} else {
-				display.Text(c, text, display.TextProps{FontSize: 12}).MaxLines(1)
+				display.Text(c, text, display.TextProps{FontSize: detailFontSize}).MaxLines(1)
 			}
-			display.Text(c, "估算", display.TextProps{Type: display.TextSecondary, FontSize: 11})
+			display.Text(c, "估算", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 		case u != nil && u.Balance != nil:
-			display.Text(c, "填单价后可估算", display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(2)
+			display.Text(c, "填单价后可估算", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(2)
 		default:
 			display.Text(c, "—", display.TextProps{Type: display.TextSecondary})
 		}
@@ -198,7 +198,7 @@ func (a *app) usageView(c *ui.Context) {
 						if p.BalanceAt > 0 {
 							help = "记录于 " + time.UnixMilli(p.BalanceAt).Format("01-02 15:04")
 						}
-						display.Text(c, help, display.TextProps{Type: display.TextSecondary, FontSize: 12})
+						display.Text(c, help, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 					})
 				})
 			})
@@ -208,14 +208,14 @@ func (a *app) usageView(c *ui.Context) {
 				})
 			})
 			display.Text(c, "单价按模型填写，单位是美元 / 百万令牌。引擎回报了金额时（Claude）用回报值；其余按所属模型的单价折算，留空的项按 0 计，四项都空的模型只统计令牌。",
-				display.TextProps{Type: display.TextSecondary, FontSize: 12})
+				display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 			if len(p.Models) == 0 {
-				display.Text(c, "这个账号还没有候选在用，也没有运行记录；在候选里用上它以后，这里会列出模型。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+				display.Text(c, "这个账号还没有候选在用，也没有运行记录；在候选里用上它以后，这里会列出模型。", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 			}
 			for i := range p.Models {
 				a.modelPriceBlock(c, &p.Models[i])
 			}
-			display.Text(c, monthSummary(p.Month), display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			display.Text(c, monthSummary(p.Month), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 		})
 	})
 	if !open {
@@ -229,9 +229,9 @@ func (a *app) modelPriceBlock(c *ui.Context, m *modelPriceRow) {
 	tk := theme.TokensOf(c)
 	ui.Column(c.Key("price:"+m.Model)).Padding(10, 12).Gap(8).Radius(tk.BorderRadius).Border(1, tk.BorderSecondary).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			display.Text(c, m.Model, display.TextProps{Code: true, FontSize: 12}).MaxLines(1)
+			display.Text(c, m.Model, display.TextProps{Code: true, FontSize: detailFontSize}).MaxLines(1)
 			ui.Box(c).Grow(1)
-			display.Text(c, modelSummary(m.modelUsage), display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(1)
+			display.Text(c, modelSummary(m.modelUsage), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(1)
 		})
 		ui.Row(c).Gap(8).Children(func() {
 			for i, f := range priceFields {
@@ -239,7 +239,7 @@ func (a *app) modelPriceBlock(c *ui.Context, m *modelPriceRow) {
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
 					// The visible caption is short; the field's own name says
 					// which model it prices.
-					display.Text(c, f.label, display.TextProps{Type: display.TextSecondary, FontSize: 11})
+					display.Text(c, f.label, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 					field.Input(c, &m.Values[i], field.InputProps{Size: theme.Small}).Label(m.Model + " " + f.label + "单价")
 				})
 			}

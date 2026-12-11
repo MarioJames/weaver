@@ -76,7 +76,7 @@ func (a *app) taskDetailHeader(c *ui.Context, s *taskState) {
 						if n := m.Counts["cancelled"]; n > 0 {
 							progress += fmt.Sprintf(" · %d 已取消", n)
 						}
-						ui.Text(c, progress+" · "+taskMissionSubtitle(*m)).FontSize(12).TextColor(tk.TextTertiary)
+						ui.Text(c, progress+" · "+taskMissionSubtitle(*m)).FontSize(detailFontSize).TextColor(tk.TextTertiary)
 					})
 				})
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -98,7 +98,7 @@ func (a *app) taskDetailHeader(c *ui.Context, s *taskState) {
 			if notice := taskSessionNotice(d); notice != "" {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					display.Icon(c, lucide.Info(), display.IconProps{Size: display.IconSmall}).TextColor(tk.TextTertiary)
-					ui.Text(c, notice).FontSize(12).TextColor(tk.TextTertiary)
+					ui.Text(c, notice).FontSize(detailFontSize).TextColor(tk.TextTertiary)
 				})
 			}
 		})
@@ -188,7 +188,7 @@ func (a *app) taskEarlier(c *ui.Context, s *taskState) {
 		}
 		switch {
 		case d.earlierLoading:
-			display.Text(c, "正在读取此前的对话…", display.TextProps{Type: display.TextSecondary, FontSize: 13}).PaddingStart(44)
+			display.Text(c, "正在读取此前的对话…", display.TextProps{Type: display.TextSecondary, FontSize: labelFontSize}).PaddingStart(44)
 		case d.earlierErr != "":
 			ui.Column(c).PaddingStart(44).Children(func() { fieldError(c, d.earlierErr) })
 		default:
@@ -583,15 +583,15 @@ func (a *app) taskDrawers(c *ui.Context, s *taskState) {
 				taskAvatar(c, s.selected+"/"+key, 28)
 				ui.Text(c, key).FontSize(14).FontWeight(600).TextColor(tk.Text).SingleLine().Shrink(0)
 				taskRoleTag(c, taskRoleWorker)
-				ui.Text(c, worker).FontSize(12).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
+				ui.Text(c, worker).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
 			})
 			ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.Split)
 			switch {
 			case d.packageLoading:
-				ui.Text(c, "正在读取工作包…").FontSize(13).TextColor(tk.TextSecondary)
+				ui.Text(c, "正在读取工作包…").FontSize(labelFontSize).TextColor(tk.TextSecondary)
 			case d.packageErr != "":
-				ui.Text(c, "读取失败").FontSize(13).TextColor(tk.ErrorText)
-				ui.Text(c, d.packageErr).FontSize(13).TextColor(tk.TextSecondary).Selectable()
+				ui.Text(c, "读取失败").FontSize(labelFontSize).TextColor(tk.ErrorText)
+				ui.Text(c, d.packageErr).FontSize(labelFontSize).TextColor(tk.TextSecondary).Selectable()
 			default:
 				taskAttempts(c, d.packageData)
 			}
@@ -601,10 +601,10 @@ func (a *app) taskDrawers(c *ui.Context, s *taskState) {
 		ui.Column(c).Gap(10).Children(func() {
 			switch {
 			case d.artifactsLoading:
-				ui.Text(c, "正在读取产物…").FontSize(13).TextColor(tk.TextSecondary)
+				ui.Text(c, "正在读取产物…").FontSize(labelFontSize).TextColor(tk.TextSecondary)
 			case d.artifactsErr != "":
-				ui.Text(c, "读取失败").FontSize(13).TextColor(tk.ErrorText)
-				ui.Text(c, d.artifactsErr).FontSize(13).TextColor(tk.TextSecondary).Selectable()
+				ui.Text(c, "读取失败").FontSize(labelFontSize).TextColor(tk.ErrorText)
+				ui.Text(c, d.artifactsErr).FontSize(labelFontSize).TextColor(tk.TextSecondary).Selectable()
 			default:
 				a.taskArtifacts(c, s)
 			}
@@ -621,7 +621,7 @@ func taskAttempts(c *ui.Context, p taskPackage) {
 		attempts = []*taskAttempt{p.Current}
 	}
 	label := func(text string) {
-		ui.Text(c, text).FontSize(12).FontWeight(600).TextColor(tk.TextTertiary)
+		ui.Text(c, text).FontSize(detailFontSize).FontWeight(600).TextColor(tk.TextTertiary)
 	}
 	for i, at := range attempts {
 		ui.Column(c.Key(at.N)).Gap(10).Children(func() {
@@ -632,7 +632,7 @@ func taskAttempts(c *ui.Context, p taskPackage) {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, fmt.Sprintf("第 %d 次", at.N)).FontSize(14).FontWeight(600).TextColor(tk.Text)
 				if at.Worker != "" {
-					ui.Text(c, at.Worker).FontSize(12).TextColor(tk.TextTertiary)
+					ui.Text(c, at.Worker).FontSize(detailFontSize).TextColor(tk.TextTertiary)
 				}
 			})
 			if i == 0 && p.Instruction != "" {
@@ -644,7 +644,7 @@ func taskAttempts(c *ui.Context, p taskPackage) {
 				markdown.Markdown(c, at.Result, markdown.MarkdownProps{Variant: markdown.Chat})
 			} else if at.FailureMessage != "" {
 				label("失败原因")
-				ui.Text(c, at.FailureMessage).FontSize(13).LineHeight(1.6).TextColor(tk.ErrorText).Selectable()
+				ui.Text(c, at.FailureMessage).FontSize(labelFontSize).LineHeight(1.6).TextColor(tk.ErrorText).Selectable()
 			}
 		})
 	}
@@ -655,7 +655,7 @@ func (a *app) taskArtifacts(c *ui.Context, s *taskState) {
 	d := &s.d
 	if len(d.artifacts) == 0 {
 		display.Text(c, "还没有产物", display.TextProps{Strong: true})
-		display.Text(c, "分享时加 --mission <主任务 ID>，或用 weaver artifact add 登记", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+		display.Text(c, "分享时加 --mission <主任务 ID>，或用 weaver artifact add 登记", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 		return
 	}
 	for _, folder := range []struct{ kind, label string }{{"design", "设计"}, {"report", "验收"}, {"evidence", "证据"}, {"doc", "其他"}} {
@@ -678,7 +678,7 @@ func (a *app) taskArtifacts(c *ui.Context, s *taskState) {
 		if len(found) == 0 {
 			continue
 		}
-		display.Text(c, fmt.Sprintf("%s · %d", folder.label, len(found)), display.TextProps{FontSize: 12, Type: display.TextSecondary})
+		display.Text(c, fmt.Sprintf("%s · %d", folder.label, len(found)), display.TextProps{FontSize: detailFontSize, Type: display.TextSecondary})
 		for _, v := range found {
 			key, items := v.key, v.items
 			ui.Column(c.Key(key)).Padding(4, 0).Gap(8).Children(func() {
@@ -704,9 +704,9 @@ func (a *app) taskArtifactRow(c *ui.Context, item taskArtifact) {
 	ui.Column(c.Key(item.ID)).Gap(4).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-				display.Text(c, item.Title, display.TextProps{FontSize: 13, Strong: true})
+				display.Text(c, item.Title, display.TextProps{FontSize: labelFontSize, Strong: true})
 				if summary := taskSummary(item); summary != "" {
-					display.Text(c, summary, display.TextProps{FontSize: 12, Type: display.TextSecondary})
+					display.Text(c, summary, display.TextProps{FontSize: detailFontSize, Type: display.TextSecondary})
 				}
 			})
 			ui.Row(c).Shrink(0).Children(func() { a.taskOpenButton(c, item, false) })

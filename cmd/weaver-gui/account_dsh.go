@@ -224,10 +224,10 @@ func (a *app) dshModels(c *ui.Context, f *accountForm) {
 	}
 	if len(f.Models) > 0 {
 		ui.Row(c).Gap(6).Padding(0, 0, 0, formLabelWidth).Children(func() {
-			display.Text(c, "模型", display.TextProps{Type: display.TextSecondary, FontSize: 11}).Grow(1)
-			display.Text(c, "上下文", display.TextProps{Type: display.TextSecondary, FontSize: 11}).Width(104)
-			display.Text(c, "最大输出", display.TextProps{Type: display.TextSecondary, FontSize: 11}).Width(104)
-			display.Text(c, "图片", display.TextProps{Type: display.TextSecondary, FontSize: 11}).Width(46)
+			display.Text(c, "模型", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).Grow(1)
+			display.Text(c, "上下文", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).Width(104)
+			display.Text(c, "最大输出", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).Width(104)
+			display.Text(c, "图片", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).Width(46)
 			ui.Box(c).Width(48)
 		})
 	}
@@ -247,7 +247,7 @@ func (a *app) dshModels(c *ui.Context, f *accountForm) {
 				}
 			})
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				display.Text(c, "思考力度", display.TextProps{Type: display.TextSecondary, FontSize: 11}).Width(56)
+				display.Text(c, "思考力度", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).Width(56)
 				for _, effort := range dshEfforts {
 					effort := effort
 					on := containsString(m.Efforts, effort)
@@ -258,7 +258,7 @@ func (a *app) dshModels(c *ui.Context, f *accountForm) {
 					} else {
 						chip.Border(1, tk.BorderSecondary).TextColor(tk.TextTertiary)
 					}
-					chip.Children(func() { ui.Text(c, effort).FontSize(12) })
+					chip.Children(func() { ui.Text(c, effort).FontSize(detailFontSize) })
 					if chip.Changed() {
 						if on {
 							m.Efforts = sortedEfforts(append(m.Efforts, effort))
@@ -310,11 +310,11 @@ func (a *app) dshCandidate(c *ui.Context, f *accountForm) {
 					f.CandidateIDCustom = true
 				}
 			})
-			display.Text(c, "强度", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			display.Text(c, "强度", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 			ui.Column(c).Width(100).Children(func() {
 				field.Select(c, &f.CandidateEffort, field.SelectProps{Size: theme.Small, Options: effortOptions}).Label("候选强度")
 			})
-			display.Text(c, "能力分", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			display.Text(c, "能力分", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 			ui.Column(c).Width(64).Children(func() {
 				field.Input(c, &f.CandidateIntelligence, field.InputProps{Size: theme.Small}).Label("候选能力分")
 			})
@@ -881,7 +881,7 @@ func (a *app) modelFetchView(c *ui.Context) {
 					fetch.Checked[m.ID] = checked
 				}
 				if m.ContextWindow > 0 || m.MaxTokens > 0 {
-					display.Text(c, fmt.Sprintf("上下文 %d · 最大输出 %d", m.ContextWindow, m.MaxTokens), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+					display.Text(c, fmt.Sprintf("上下文 %d · 最大输出 %d", m.ContextWindow, m.MaxTokens), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 				}
 			})
 		}

@@ -50,7 +50,7 @@ func (a *app) workerTable(c *ui.Context, state *workerPageState) {
 		ui.Row(c).Padding(10, 12).Gap(12).Background(tk.FillQuaternary).AlignItems(ui.Center).Children(func() {
 			for i, label := range []string{"候选", "能力分", "首次采纳", "中位耗时", "账号", "在跑", "启用", "操作"} {
 				workerCell(c, i, func() {
-					display.Text(c, label, display.TextProps{Type: display.TextSecondary, Strong: true, FontSize: 12})
+					display.Text(c, label, display.TextProps{Type: display.TextSecondary, Strong: true, FontSize: detailFontSize})
 				})
 			}
 		})
@@ -103,14 +103,14 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 	}
 	ui.Column(c).Gap(14).Padding(28, 0, 0, 0).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			display.Text(c, "对谈人", display.TextProps{Strong: true, FontSize: 16}).Grow(1)
+			display.Text(c, "对谈人", display.TextProps{Strong: true, FontSize: sectionTitleFontSize}).Grow(1)
 			add := action.Button(c, "添加对谈人", action.ButtonProps{}).Disabled(len(vacant) == 0)
 			if len(vacant) > 0 && add.Clicked() {
 				state.openDebater(a, vacant[0], nil)
 				state.debaterSlots = vacant
 			}
 		})
-		display.Text(c, "默认由甲方和乙方互评，添加丙方后可进行三方对谈。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+		display.Text(c, "默认由甲方和乙方互评，添加丙方后可进行三方对谈。", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 		ui.Column(c).Border(1, tk.BorderSecondary).Radius(10).Clip().Children(func() {
 			if len(seats) == 0 {
 				ui.Column(c).Padding(18, 16).Children(func() {
@@ -122,7 +122,7 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 				ui.Row(c).Padding(10, 12).Gap(16).Background(tk.FillQuaternary).Children(func() {
 					for i, label := range []string{"席位", "引擎与模型", "思考力度", "账号", "操作"} {
 						debaterCell(c, i, func() {
-							display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 12, Strong: true})
+							display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize, Strong: true})
 						})
 					}
 				})
@@ -148,13 +148,13 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 				details := func(col int) {
 					switch col {
 					case 1:
-						display.Text(c, seat.Engine+" · "+seat.Model, display.TextProps{FontSize: 13}).MaxLines(2)
+						display.Text(c, seat.Engine+" · "+seat.Model, display.TextProps{FontSize: labelFontSize}).MaxLines(2)
 					case 2:
 						effort := seat.Effort
 						if effort == "" {
 							effort = "默认"
 						}
-						display.Text(c, effort, display.TextProps{Type: display.TextSecondary, FontSize: 13})
+						display.Text(c, effort, display.TextProps{Type: display.TextSecondary, FontSize: labelFontSize})
 					case 3:
 						for _, id := range seat.Accounts {
 							label := "账号"
@@ -164,12 +164,12 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 									break
 								}
 							}
-							display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: 13}).MaxLines(2)
+							display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: labelFontSize}).MaxLines(2)
 						}
 						if !seat.Available && seat.Reason != "" {
 							ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 								ui.Icon(c, lucide.TriangleAlert()).FontSize(13).TextColor(tk.Warning)
-								display.Text(c, seat.Reason, display.TextProps{FontSize: 12}).TextColor(tk.Warning).Grow(1).Basis(0).MinWidth(0)
+								display.Text(c, seat.Reason, display.TextProps{FontSize: detailFontSize}).TextColor(tk.Warning).Grow(1).Basis(0).MinWidth(0)
 							})
 						}
 					}
@@ -215,7 +215,7 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 			}
 		})
 		ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			display.Text(c, "默认互评轮数", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+			display.Text(c, "默认互评轮数", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 			key := "dialogue_rounds"
 			f := a.fields[key]
 			if f == nil {
@@ -293,7 +293,7 @@ func (a *app) workerShares(c *ui.Context) {
 						color, textColor = tk.FillSecondary, tk.Text
 					}
 					ui.Column(c.Key(w.ID)).Grow(1).Basis(0).MinWidth(0).Background(color).Justify(ui.Center).Padding(8).Children(func() {
-						display.Text(c, fmt.Sprintf("%g · %s", w.Intelligence, w.ID), display.TextProps{FontSize: 12}).TextColor(textColor).SingleLine()
+						display.Text(c, fmt.Sprintf("%g · %s", w.Intelligence, w.ID), display.TextProps{FontSize: detailFontSize}).TextColor(textColor).SingleLine()
 					})
 				}
 			})
@@ -302,7 +302,7 @@ func (a *app) workerShares(c *ui.Context) {
 		if unrated > 0 {
 			note += fmt.Sprintf("其余 %d 个未评分：只在包指定它时使用。", unrated)
 		}
-		display.Text(c, note, display.TextProps{Type: display.TextSecondary, FontSize: 12})
+		display.Text(c, note, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 		for _, w := range a.executionWorkers() {
 			if !w.Available && w.Reason != "" && w.Intelligence != 0 {
 				fieldError(c, w.ID+"："+w.Reason)
@@ -322,7 +322,7 @@ func (a *app) workerRow(c *ui.Context, w worker, s *workerPageState, divider boo
 		row.Children(func() {
 			workerCell(c, 0, func() {
 				display.Text(c, w.ID, display.TextProps{Strong: true}).MaxLines(1)
-				display.Text(c, strings.Join([]string{w.Engine, w.Model, w.Effort}, " · "), display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(1)
+				display.Text(c, strings.Join([]string{w.Engine, w.Model, w.Effort}, " · "), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(2)
 			})
 			workerCell(c, 1, func() {
 				f := a.fields[key]
@@ -368,7 +368,7 @@ func (a *app) workerRow(c *ui.Context, w worker, s *workerPageState, divider boo
 					return
 				}
 				display.Text(c, fmt.Sprintf("%.0f%%", w.Stats.FirstAcceptanceRate*100), display.TextProps{}).FontFeatures("tnum")
-				display.Text(c, fmt.Sprintf("%d 次", w.Stats.Samples), display.TextProps{Type: display.TextSecondary, FontSize: 11})
+				display.Text(c, fmt.Sprintf("%d 次", w.Stats.Samples), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 			})
 			workerCell(c, 3, func() {
 				if w.Stats.Samples == 0 {
@@ -386,7 +386,7 @@ func (a *app) workerRow(c *ui.Context, w worker, s *workerPageState, divider boo
 							break
 						}
 					}
-					display.Text(c, label, display.TextProps{FontSize: 13}).MaxLines(1)
+					display.Text(c, label, display.TextProps{FontSize: labelFontSize}).MaxLines(1)
 				}
 			})
 			workerCell(c, 5, func() { display.Text(c, strconv.Itoa(w.Running), display.TextProps{}).FontFeatures("tnum") })
@@ -436,7 +436,7 @@ func (a *app) workerCards(c *ui.Context, state *workerPageState) {
 				ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
 						display.Text(c, w.ID, display.TextProps{Strong: true}).MaxLines(1)
-						display.Text(c, strings.Join([]string{w.Engine, w.Model, w.Effort}, " · "), display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(2)
+						display.Text(c, strings.Join([]string{w.Engine, w.Model, w.Effort}, " · "), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(2)
 					})
 					on := w.Enabled
 					if choice.Switch(c, &on, choice.SwitchProps{Size: theme.Small}).Label(w.ID + " 启用").Disabled(a.busy[key+":enabled"]).Changed() {
@@ -445,7 +445,7 @@ func (a *app) workerCards(c *ui.Context, state *workerPageState) {
 				})
 				ui.Row(c).Gap(20).AlignItems(ui.Center).Wrap().Children(func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						display.Text(c, "能力分", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+						display.Text(c, "能力分", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 						if !f.dirty && !a.busy[key] {
 							f.value = workerIntelligenceText(w.Intelligence)
 						}
@@ -477,8 +477,8 @@ func (a *app) workerCards(c *ui.Context, state *workerPageState) {
 							}
 						})
 					})
-					display.Text(c, workerStatsText(w), display.TextProps{Type: display.TextSecondary, FontSize: 11})
-					display.Text(c, "在跑 "+strconv.Itoa(w.Running), display.TextProps{Type: display.TextSecondary, FontSize: 12})
+					display.Text(c, workerStatsText(w), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
+					display.Text(c, "在跑 "+strconv.Itoa(w.Running), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 					for _, id := range w.Accounts {
 						label := "账号"
 						for _, acc := range a.snapshot.Accounts {
@@ -487,7 +487,7 @@ func (a *app) workerCards(c *ui.Context, state *workerPageState) {
 								break
 							}
 						}
-						display.Text(c, "账号 "+label, display.TextProps{Type: display.TextSecondary, FontSize: 12})
+						display.Text(c, "账号 "+label, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 					}
 				})
 				fieldError(c, f.err)

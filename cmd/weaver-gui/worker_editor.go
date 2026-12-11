@@ -157,7 +157,7 @@ func (s *workerPageState) options() ([]string, []string, bool) {
 }
 func workerInput(c *ui.Context, label string, value *string, readonly bool) {
 	formRow(c, label, func(labelEl ui.Element) {
-		field.Input(c, value, field.InputProps{Size: theme.Small}).Label(label).LabelledBy(labelEl).Disabled(readonly)
+		field.Input(c, value, field.InputProps{Size: theme.Small}).FontSize(labelFontSize).Label(label).LabelledBy(labelEl).Disabled(readonly)
 	})
 }
 
@@ -189,7 +189,7 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 							title = "编辑" + debaterName(s.id)
 						}
 					}
-					ui.Text(c, title).FontSize(17).FontWeight(600).Grow(1)
+					ui.Text(c, title).FontSize(sectionTitleFontSize).FontWeight(600).Grow(1)
 					close := ui.ButtonBase(c).Label("关闭候选编辑").Size(28, 28).Radius(tk.BorderRadiusSM).Center().
 						TextColor(tk.TextTertiary).Cursor(ui.CursorPointer)
 					close.Children(func() { ui.Icon(c, lucide.X()).FontSize(16) })
@@ -206,7 +206,7 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 								for _, id := range s.debaterSlots {
 									options = append(options, field.SelectOption{Value: id, Label: debaterName(id)})
 								}
-								field.Select(c, &s.id, field.SelectProps{Options: options}).Label("席位").LabelledBy(label)
+								field.Select(c, &s.id, field.SelectProps{Options: options}).FontSize(labelFontSize).Label("席位").LabelledBy(label)
 							})
 						} else if !s.debater {
 							workerInput(c, "ID", &s.id, s.original != nil)
@@ -243,7 +243,7 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 									}
 								}
 								if !found {
-									display.Text(c, "这个引擎还没有账号。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+									display.Text(c, "这个引擎还没有账号。", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 								}
 								formHelp(c, "只列 "+s.engine+" 的账号")
 							})
@@ -265,9 +265,9 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 						if s.engine == "dsh" {
 							formRow(c, "强度", func(label ui.Element) {
 								if constrained {
-									field.Select(c, &s.effort, field.SelectProps{Size: theme.Small, Options: stringOptions(efforts)}).Label("强度").LabelledBy(label)
+									field.Select(c, &s.effort, field.SelectProps{Size: theme.Small, Options: stringOptions(efforts)}).FontSize(labelFontSize).Label("强度").LabelledBy(label)
 								} else {
-									field.Input(c, &s.effort, field.InputProps{Size: theme.Small}).Label("强度").LabelledBy(label)
+									field.Input(c, &s.effort, field.InputProps{Size: theme.Small}).FontSize(labelFontSize).Label("强度").LabelledBy(label)
 								}
 							})
 						} else {
@@ -276,13 +276,13 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 						if !s.debater {
 							formRow(c, "能力分", func(label ui.Element) {
 								ui.Column(c).Width(120).Children(func() {
-									field.Input(c, &s.intelligence, field.InputProps{Size: theme.Small}).Label("能力分").LabelledBy(label)
+									field.Input(c, &s.intelligence, field.InputProps{Size: theme.Small}).FontSize(labelFontSize).Label("能力分").LabelledBy(label)
 								})
 							})
 							formRow(c, "并行上限", func(label ui.Element) {
 								formFieldStack(c, func() {
 									ui.Column(c).Width(120).Children(func() {
-										field.Input(c, &s.parallel, field.InputProps{Size: theme.Small}).Label("并行上限").LabelledBy(label)
+										field.Input(c, &s.parallel, field.InputProps{Size: theme.Small}).FontSize(labelFontSize).Label("并行上限").LabelledBy(label)
 									})
 									formHelp(c, "0 为不限")
 								})

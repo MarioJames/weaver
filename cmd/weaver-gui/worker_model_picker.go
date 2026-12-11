@@ -102,7 +102,7 @@ func (s *workerPageState) modelPicker(a *app, c *ui.Context, configured []string
 				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 					field.AutoComplete(c, &s.model, field.AutoCompleteProps{
 						Size: theme.Small, Options: options, Placeholder: "选择或输入模型 ID",
-					}).Label("模型").LabelledBy(label)
+					}).FontSize(labelFontSize).Label("模型").LabelledBy(label)
 				})
 				if len(s.accounts) > 0 {
 					if action.Button(c, "刷新模型", action.ButtonProps{Size: theme.Small}).Disabled(loading).Clicked() {

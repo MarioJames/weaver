@@ -86,14 +86,14 @@ func (a *app) overviewPage(c *ui.Context) {
 		if len(warnings) == 0 {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, lucide.CircleCheck()).FontSize(15).TextColor(theme.TokensOf(c).Success)
-				ui.Text(c, "没有要注意的事项").FontSize(13).TextColor(theme.TokensOf(c).TextSecondary)
+				ui.Text(c, "没有要注意的事项").FontSize(labelFontSize).TextColor(theme.TokensOf(c).TextSecondary)
 			})
 			return
 		}
 		for _, warning := range warnings {
 			ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
 				ui.Icon(c, lucide.CircleAlert()).FontSize(14).TextColor(theme.TokensOf(c).Warning).Margin(2, 0, 0, 0).Shrink(0)
-				ui.Text(c, warning).FontSize(13).TextColor(theme.TokensOf(c).TextSecondary)
+				ui.Text(c, warning).FontSize(labelFontSize).TextColor(theme.TokensOf(c).TextSecondary)
 			})
 		}
 	})
@@ -103,7 +103,7 @@ func (a *app) metricCard(c *ui.Context, label, value string) {
 	tk := theme.TokensOf(c)
 	ui.Column(c).Grow(1).Basis(148).MinWidth(148).Padding(16).Gap(8).Radius(12).
 		Background(tk.FillTertiary).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(tk.TextTertiary).SingleLine()
+		ui.Text(c, label).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine()
 		ui.Text(c, value).FontSize(26).FontWeight(600).TextColor(tk.Text).FontFeatures("tnum").SingleLine()
 	})
 }

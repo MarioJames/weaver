@@ -49,7 +49,11 @@ func TestTaskListKeepsFilterAndScroll(t *testing.T) {
 	if !ok {
 		t.Fatalf("没有末行：%q", tt.Texts())
 	}
-	tt.Scroll(600, 250, 0, 1000)
+	group, ok := tt.Find("今天")
+	if !ok {
+		t.Fatalf("没有找到列表中的日期分组：%q", tt.Texts())
+	}
+	tt.Scroll(group.X+group.W/2, group.Y+group.H/2, 0, 1000)
 	tt.Advance(time.Second)
 	scrolled, _ := tt.Find("2.0 切换冒烟")
 	if scrolled.Y >= last.Y-20 {

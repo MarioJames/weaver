@@ -16,7 +16,7 @@ func (a *app) localAccountFields(c *ui.Context, f *accountForm) {
 				{Value: "claude", Label: "Claude Code"},
 				{Value: "codex", Label: "Codex"},
 				{Value: "agy", Label: "Antigravity"},
-			}}).Label("工具").LabelledBy(label).Disabled(busy)
+			}}).FontSize(labelFontSize).Label("工具").LabelledBy(label).Disabled(busy)
 			if engine.Changed() {
 				f.Err = ""
 			}
@@ -25,7 +25,7 @@ func (a *app) localAccountFields(c *ui.Context, f *accountForm) {
 			source := field.Select(c, &f.LoginSource, field.SelectProps{Size: theme.Small, Options: []field.SelectOption{
 				{Value: "existing", Label: "使用本地目录"},
 				{Value: "new", Label: "新建 Weaver 目录"},
-			}}).Label("账号目录").LabelledBy(label).Disabled(busy)
+			}}).FontSize(labelFontSize).Label("账号目录").LabelledBy(label).Disabled(busy)
 			if source.Changed() {
 				f.Err = ""
 			}
@@ -33,7 +33,7 @@ func (a *app) localAccountFields(c *ui.Context, f *accountForm) {
 		if f.LoginSource == "existing" && f.Engine == "agy" {
 			formRow(c, "独立目录", func(label ui.Element) {
 				formFieldStack(c, func() {
-					field.Input(c, &f.LocalDir, field.InputProps{Size: theme.Small, Placeholder: "留空使用当前本机登录"}).
+					field.Input(c, &f.LocalDir, field.InputProps{Size: theme.Small, Placeholder: "留空使用当前本机登录"}).FontSize(labelFontSize).
 						Label("独立目录").LabelledBy(label).Disabled(busy)
 					formHelp(c, "分别填写已经登录的目录，可以接入多个 Antigravity 账号。")
 				})
@@ -44,7 +44,7 @@ func (a *app) localAccountFields(c *ui.Context, f *accountForm) {
 			if f.LoginSource == "new" {
 				placeholder = "例如：工作账号"
 			}
-			field.Input(c, &f.Label, field.InputProps{Size: theme.Small, Placeholder: placeholder}).
+			field.Input(c, &f.Label, field.InputProps{Size: theme.Small, Placeholder: placeholder}).FontSize(labelFontSize).
 				Label("名称").LabelledBy(label).Disabled(busy)
 		})
 		if f.LoginSource == "new" {

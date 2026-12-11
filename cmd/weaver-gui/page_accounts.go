@@ -108,7 +108,7 @@ var accountColumns = []accountColumn{
 	{title: "用量 / 额度", grow: true, weight: 2.1, minW: 168},
 	{title: "剩余 / 重置", grow: true, weight: 0.8, minW: 82},
 	{title: "启用", width: 44, align: ui.Center},
-	{title: "操作", width: 120, align: ui.End},
+	{title: "操作", width: 132, align: ui.End},
 }
 
 func accountCell(c *ui.Context, i int, body func(cell ui.Element)) ui.Element {
@@ -134,10 +134,10 @@ func (a *app) accountsTable(c *ui.Context) {
 					case ui.Center:
 						row.Justify(ui.Center)
 					case ui.End:
-						row.Justify(ui.End)
+						row.Justify(ui.End).Padding(0, 4, 0, 0)
 					}
 					row.Children(func() {
-						display.Text(c, col.title, display.TextProps{Type: display.TextSecondary, Strong: true, FontSize: 12}).SingleLine()
+						display.Text(c, col.title, display.TextProps{Type: display.TextSecondary, Strong: true, FontSize: detailFontSize}).SingleLine()
 					})
 				})
 			}
@@ -162,7 +162,7 @@ func (a *app) accountRow(c *ui.Context, acc account, divider bool) {
 		row.Children(func() {
 			accountCell(c, 0, func(cell ui.Element) {
 				display.Text(c, label, display.TextProps{Strong: true}).MaxLines(2)
-				display.Text(c, accountSubline(acc), display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(1)
+				display.Text(c, accountSubline(acc), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(1)
 			})
 			accountCell(c, 1, func(cell ui.Element) {
 				ui.Column(c).Gap(3).AlignItems(ui.Start).Children(func() { a.accountStatus(c, acc) })
@@ -189,7 +189,7 @@ func (a *app) accountRow(c *ui.Context, acc account, divider bool) {
 				})
 			})
 			accountCell(c, 6, func(cell ui.Element) {
-				ui.Row(c).Justify(ui.End).Children(func() { a.accountActions(c, acc, open) })
+				ui.Row(c).Justify(ui.End).Padding(0, 4, 0, 0).Children(func() { a.accountActions(c, acc, open) })
 			})
 		})
 		a.accountRowErrors(c, acc)
@@ -225,7 +225,7 @@ func (a *app) accountCards(c *ui.Context) {
 					ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
 							display.Text(c, label, display.TextProps{Strong: true}).MaxLines(2)
-							display.Text(c, accountSubline(acc), display.TextProps{Type: display.TextSecondary, FontSize: 11}).MaxLines(1)
+							display.Text(c, accountSubline(acc), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).MaxLines(1)
 						})
 						on := acc.Enabled
 						sw := choice.Switch(c, &on, choice.SwitchProps{Size: theme.Small}).Label("启用 " + label)
@@ -248,7 +248,7 @@ func (a *app) accountCards(c *ui.Context) {
 						})
 					}
 					ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-						display.Text(c, "用它的候选", display.TextProps{Type: display.TextSecondary, FontSize: 11}).Width(72).Padding(1, 0, 0, 0)
+						display.Text(c, "用它的候选", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).Width(72).Padding(1, 0, 0, 0)
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.accountCandidates(c, acc) })
 					})
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -269,7 +269,7 @@ func (a *app) accountCandidates(c *ui.Context, acc account) {
 		return
 	}
 	for _, id := range ids {
-		display.Text(c, id, display.TextProps{Code: true, FontSize: 11, Type: display.TextSecondary}).MaxLines(1)
+		display.Text(c, id, display.TextProps{Code: true, FontSize: detailFontSize, Type: display.TextSecondary}).MaxLines(1)
 	}
 }
 
@@ -289,8 +289,8 @@ func (a *app) accountStatus(c *ui.Context, acc account) {
 	case !acc.Enabled:
 		display.Tag(c, "已停用", display.TagProps{})
 	case acc.PausedUntil > now.UnixMilli():
-		display.Text(c, pauseLabel(acc), display.TextProps{Type: display.TextWarning, Strong: true, FontSize: 12})
-		display.Text(c, pauseDetail(acc, now), display.TextProps{FontSize: 11})
+		display.Text(c, pauseLabel(acc), display.TextProps{Type: display.TextWarning, Strong: true, FontSize: detailFontSize})
+		display.Text(c, pauseDetail(acc, now), display.TextProps{FontSize: detailFontSize})
 	default:
 		if acc.Ready {
 			display.Tag(c, "就绪", display.TagProps{Color: display.TagSuccess})
@@ -300,7 +300,7 @@ func (a *app) accountStatus(c *ui.Context, acc account) {
 		if reason == "" {
 			reason = "服务没有给出原因"
 		}
-		display.Text(c, "未就绪："+reason, display.TextProps{Type: display.TextWarning, FontSize: 12})
+		display.Text(c, "未就绪："+reason, display.TextProps{Type: display.TextWarning, FontSize: detailFontSize})
 	}
 }
 
@@ -441,7 +441,7 @@ func (a *app) accountActions(c *ui.Context, acc account, open *bool) {
 }
 
 func (a *app) rowButton(c *ui.Context, key, text, label string, clicked func()) {
-	b := action.Button(c, text, action.ButtonProps{Size: theme.Small})
+	b := action.Button(c, text, action.ButtonProps{Size: theme.Small}).PaddingX(6)
 	b.Label(label).Disabled(a.busy[key])
 	if b.Clicked() {
 		clicked()

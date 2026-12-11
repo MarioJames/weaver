@@ -250,15 +250,18 @@ func (a *app) write(key, method string, params any) {
 func (a *app) view(c *ui.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	theme.Apply(c)
-	// Keep the desktop type, controls and their spacing in the same proportion.
-	c.SetZoom(1.125)
+	desktopTheme.Apply(c)
+	// Context sizes are in content DIPs. Size the UI from the window itself.
+	windowWidth, windowHeight := c.Size()
+	windowWidth, windowHeight = windowWidth*c.Zoom(), windowHeight*c.Zoom()
+	wide := wideDesktopProgress(windowWidth, windowHeight)
+	c.SetZoom(desktopZoom + (wideDesktopZoom-desktopZoom)*wide)
 	// The tester has no native Window to invalidate. Its clock pumps pending results.
 	if a.invalidate == nil {
 		c.After(100 * time.Millisecond)
 	}
 	tk := theme.TokensOf(c)
-	width, _ := c.Size()
+	width, height := c.Size()
 	compact := width < sidebarMinWidth
 	var root ui.Element
 	if compact {
@@ -268,7 +271,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	root.Fill().AlignItems(ui.Stretch).Padding(8).Gap(8).Background(tk.BgLayout)
 	root.Children(func() {
-		a.navigation(c, compact)
+		a.navigation(c, compact, wide)
 		card := ui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Background(tk.BgContainer).
 			Radius(tk.BorderRadiusLG).Border(1, tk.BorderSecondary).Clip()
 		card.Children(func() {
@@ -280,6 +283,10 @@ func (a *app) view(c *ui.Context) {
 			if compact {
 				padding, gap = 16, 14
 			}
+			top := padding
+			if a.page == "概览" && windowWidth >= 1700*desktopZoom && windowHeight >= 900*desktopZoom {
+				top = min(128, height/10)
+			}
 			// The task page scrolls its own list and conversation, so it takes the full height.
 			owned := a.page == "任务" && a.loaded
 			var shell ui.Element
@@ -288,8 +295,10 @@ func (a *app) view(c *ui.Context) {
 			} else {
 				shell = ui.Scroll(c.Key(a.page))
 			}
-			shell.Grow(1).Basis(0).MinHeight(0).Children(func() {
-				body := ui.Column(c).Padding(padding).Gap(gap)
+			shell.Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Center).Children(func() {
+				contentWidth := pageContentWidth(a.page) * (1 - 0.12*wide)
+				body := ui.Column(c).FillWidth().MaxWidth(contentWidth+padding*2).
+					Padding(top, padding, padding).Gap(gap)
 				if owned {
 					body.Grow(1).Basis(0).MinHeight(0)
 				}

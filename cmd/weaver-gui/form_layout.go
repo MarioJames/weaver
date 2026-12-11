@@ -27,7 +27,7 @@ func formHelp(c *ui.Context, text string) {
 	if text == "" {
 		return
 	}
-	display.Text(c, text, display.TextProps{Type: display.TextSecondary, FontSize: 12}).Padding(5, 0, 0, 0)
+	display.Text(c, text, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).Padding(5, 0, 0, 0)
 }
 
 // formFieldStack is a control followed by its help text.
@@ -45,7 +45,7 @@ func formDivider(c *ui.Context) {
 func formGroupHeader(c *ui.Context, title string) {
 	tk := theme.TokensOf(c)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).FontSize(13).FontWeight(600).TextColor(tk.Text)
+		ui.Text(c, title).FontSize(labelFontSize).FontWeight(600).TextColor(tk.Text)
 		ui.Box(c).Grow(1).Height(1).Background(tk.Split)
 	})
 }

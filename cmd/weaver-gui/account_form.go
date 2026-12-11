@@ -157,7 +157,7 @@ func (a *app) accountFormBody(c *ui.Context, f *accountForm) {
 					{Value: "agy", Label: "agy"},
 					{Value: "opencode", Label: "opencode"},
 					{Value: "dsh", Label: "dsh"},
-				}}).Label("引擎").LabelledBy(label)
+				}}).FontSize(labelFontSize).Label("引擎").LabelledBy(label)
 				if sel.Changed() {
 					f.Err = ""
 					switch f.Engine {
@@ -188,7 +188,7 @@ func (a *app) accountFormBody(c *ui.Context, f *accountForm) {
 				field.Select(c, &f.Kind, field.SelectProps{Size: theme.Small, Options: []field.SelectOption{
 					{Value: "subscription", Label: "订阅"},
 					{Value: "api", Label: "API"},
-				}}).Label("类型").LabelledBy(label)
+				}}).FontSize(labelFontSize).Label("类型").LabelledBy(label)
 			})
 		} else {
 			formRow(c, "类型", func(label ui.Element) {
@@ -197,12 +197,12 @@ func (a *app) accountFormBody(c *ui.Context, f *accountForm) {
 		}
 
 		formRow(c, "名称", func(label ui.Element) {
-			field.Input(c, &f.Label, field.InputProps{Size: theme.Small, Placeholder: "例如：OpenAI API（dsh）"}).Label("名称").LabelledBy(label)
+			field.Input(c, &f.Label, field.InputProps{Size: theme.Small, Placeholder: "例如：OpenAI API（dsh）"}).FontSize(labelFontSize).Label("名称").LabelledBy(label)
 		})
 
 		if f.Mode == "add" && f.Engine != "dsh" {
 			formRow(c, "ID（可选）", func(label ui.Element) {
-				field.Input(c, &f.ID, field.InputProps{Size: theme.Small, Placeholder: "留空由服务生成"}).Label("ID（可选）").LabelledBy(label)
+				field.Input(c, &f.ID, field.InputProps{Size: theme.Small, Placeholder: "留空由服务生成"}).FontSize(labelFontSize).Label("ID（可选）").LabelledBy(label)
 			})
 		}
 	})
@@ -231,7 +231,7 @@ func (a *app) accountFormBody(c *ui.Context, f *accountForm) {
 func (a *app) apiAccountFields(c *ui.Context, f *accountForm) {
 	formRow(c, "API 密钥", func(label ui.Element) {
 		formFieldStack(c, func() {
-			field.InputPassword(c, &f.APIKey, field.InputProps{Size: theme.Small}).Label("API 密钥").LabelledBy(label)
+			field.InputPassword(c, &f.APIKey, field.InputProps{Size: theme.Small}).FontSize(labelFontSize).Label("API 密钥").LabelledBy(label)
 			if f.Mode == "edit" && f.HasAPIKey {
 				formHelp(c, "已设置，留空表示不改")
 			} else {
@@ -241,16 +241,16 @@ func (a *app) apiAccountFields(c *ui.Context, f *accountForm) {
 	})
 	formRow(c, "提供方", func(label ui.Element) {
 		formFieldStack(c, func() {
-			field.Input(c, &f.Provider, field.InputProps{Size: theme.Small, Placeholder: "例如 openai"}).Label("提供方").LabelledBy(label)
+			field.Input(c, &f.Provider, field.InputProps{Size: theme.Small, Placeholder: "例如 openai"}).FontSize(labelFontSize).Label("提供方").LabelledBy(label)
 			fieldError(c, f.ProviderErr)
 		})
 	})
 	formRow(c, "协议", func(label ui.Element) {
-		field.Select(c, &f.Protocol, field.SelectProps{Size: theme.Small, Options: protocolOptions()}).Label("协议").LabelledBy(label)
+		field.Select(c, &f.Protocol, field.SelectProps{Size: theme.Small, Options: protocolOptions()}).FontSize(labelFontSize).Label("协议").LabelledBy(label)
 	})
 	formRow(c, "接口地址", func(label ui.Element) {
 		formFieldStack(c, func() {
-			input := field.Input(c, &f.BaseURL, field.InputProps{Size: theme.Small, Invalid: f.BaseURLErr != "", Placeholder: "https://"}).Label("接口地址").LabelledBy(label)
+			input := field.Input(c, &f.BaseURL, field.InputProps{Size: theme.Small, Invalid: f.BaseURLErr != "", Placeholder: "https://"}).FontSize(labelFontSize).Label("接口地址").LabelledBy(label)
 			if input.Changed() {
 				f.BaseURLErr = ""
 			}

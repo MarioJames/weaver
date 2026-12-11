@@ -179,13 +179,13 @@ func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 		line := ui.Row(c.Key(i)).Height(quotaLineHeight).Gap(6).Padding(0, 6, 0, 0).AlignItems(ui.Center)
 		line.Children(func() {
 			ui.Column(c).Width(102).Children(func() {
-				display.Text(c, quotaWindowLabel(w), display.TextProps{Type: display.TextSecondary, FontSize: 11}).SingleLine()
+				display.Text(c, quotaWindowLabel(w), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).SingleLine()
 			})
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				feedback.Progress(c, float32(w.UsedPercent), feedback.ProgressProps{Size: theme.Middle, Color: color})
 			})
 			ui.Column(c).Width(34).AlignItems(ui.End).Children(func() {
-				display.Text(c, fmt.Sprintf("%.0f%%", w.UsedPercent), display.TextProps{FontSize: 11}).FontFeatures("tnum").SingleLine()
+				display.Text(c, fmt.Sprintf("%.0f%%", w.UsedPercent), display.TextProps{FontSize: detailFontSize}).FontFeatures("tnum").SingleLine()
 			})
 		})
 		spoken := w.Label
@@ -196,14 +196,14 @@ func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 	}
 	if credits := quotaCreditsOf(acc); credits != nil {
 		val, status, warn := formatCredits(credits)
-		props := display.TextProps{FontSize: 11}
+		props := display.TextProps{FontSize: detailFontSize}
 		if warn {
 			props.Type = display.TextWarning
 		}
 		line := ui.Row(c.Key("credits")).Height(quotaLineHeight).Gap(6).Padding(0, 6, 0, 0).AlignItems(ui.Center)
 		line.Children(func() {
 			ui.Column(c).Width(72).Children(func() {
-				display.Text(c, "Credits", display.TextProps{Type: display.TextSecondary, FontSize: 11}).SingleLine()
+				display.Text(c, "Credits", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).SingleLine()
 			})
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.End).Children(func() {
 				display.Text(c, val, props).FontFeatures("tnum").SingleLine()
@@ -216,15 +216,15 @@ func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 		line := ui.Row(c.Key("reset-credits")).Height(quotaLineHeight).Gap(6).Padding(0, 6, 0, 0).AlignItems(ui.Center)
 		line.Children(func() {
 			ui.Column(c).Width(72).Children(func() {
-				display.Text(c, "重置卡", display.TextProps{Type: display.TextSecondary, FontSize: 11}).SingleLine()
+				display.Text(c, "重置卡", display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).SingleLine()
 			})
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.End).Children(func() {
-				display.Text(c, val, display.TextProps{FontSize: 11}).FontFeatures("tnum").SingleLine()
+				display.Text(c, val, display.TextProps{FontSize: detailFontSize}).FontFeatures("tnum").SingleLine()
 			})
 		})
 		line.Label("重置卡 " + val)
 	}
-	display.Text(c, "读取于 "+quotaLocalTime(acc.Quota.CheckedAt), display.TextProps{Type: display.TextSecondary, FontSize: 11}).SingleLine()
+	display.Text(c, "读取于 "+quotaLocalTime(acc.Quota.CheckedAt), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).SingleLine()
 }
 
 func (a *app) quotaResetCell(c *ui.Context, acc account) {
@@ -239,12 +239,12 @@ func (a *app) quotaResetCell(c *ui.Context, acc account) {
 			text = quotaLocalTime(w.ResetsAt)
 		}
 		ui.Row(c.Key(i)).Height(quotaLineHeight).AlignItems(ui.Center).Children(func() {
-			display.Text(c, text, display.TextProps{Type: display.TextSecondary, FontSize: 11}).FontFeatures("tnum").SingleLine()
+			display.Text(c, text, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).FontFeatures("tnum").SingleLine()
 		})
 	}
 	if credits := quotaCreditsOf(acc); credits != nil {
 		_, status, warn := formatCredits(credits)
-		props := display.TextProps{Type: display.TextSecondary, FontSize: 11}
+		props := display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}
 		if warn {
 			props.Type = display.TextWarning
 		}
@@ -258,7 +258,7 @@ func (a *app) quotaResetCell(c *ui.Context, acc account) {
 			text = quotaExpiryDate(reset.NextExpiresAt)
 		}
 		ui.Row(c.Key("reset-credits")).Height(quotaLineHeight).AlignItems(ui.Center).Children(func() {
-			display.Text(c, text, display.TextProps{Type: display.TextSecondary, FontSize: 11}).FontFeatures("tnum").SingleLine()
+			display.Text(c, text, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).FontFeatures("tnum").SingleLine()
 		})
 	}
 }

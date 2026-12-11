@@ -33,7 +33,7 @@ func fieldError(c *ui.Context, message string) {
 	tk := theme.TokensOf(c)
 	ui.Row(c).Gap(6).AlignItems(ui.Start).TextColor(tk.Error).Children(func() {
 		ui.Icon(c, lucide.CircleAlert()).FontSize(13).Margin(2, 0, 0, 0).Shrink(0)
-		ui.Text(c, message).FontSize(12)
+		ui.Text(c, message).FontSize(detailFontSize)
 	})
 }
 
@@ -118,13 +118,13 @@ func (a *app) serviceUnavailable(c *ui.Context) {
 			ui.Icon(c, lucide.CircleAlert()).FontSize(28).TextColor(tk.Warning)
 		})
 		ui.Text(c, "Weaver 服务没有运行").FontSize(21).FontWeight(600).TextColor(tk.Text).TextAlign(ui.Center)
-		ui.Text(c, a.reason).FontSize(13).TextColor(tk.TextTertiary).TextAlign(ui.Center).MaxWidth(460)
+		ui.Text(c, a.reason).FontSize(labelFontSize).TextColor(tk.TextTertiary).TextAlign(ui.Center).MaxWidth(460)
 		if home := a.client.home; home != "" {
 			label := "数据目录 " + home
 			if _, custom := a.customDataHome(); custom {
 				label = "自定义数据目录 " + home
 			}
-			ui.Text(c, label).FontSize(12).TextColor(tk.TextTertiary).TextAlign(ui.Center).MaxWidth(520)
+			ui.Text(c, label).FontSize(detailFontSize).TextColor(tk.TextTertiary).TextAlign(ui.Center).MaxWidth(520)
 		}
 		a.button(c, "service:start", "启动服务", func() {
 			a.action("service:start", func() (string, error) {
@@ -136,6 +136,6 @@ func (a *app) serviceUnavailable(c *ui.Context) {
 			}, nil)
 		})
 		fieldError(c, a.errors["service:start"])
-		ui.Text(c, "启动后会自动回到原来的页面。").FontSize(12).TextColor(tk.TextTertiary)
+		ui.Text(c, "启动后会自动回到原来的页面。").FontSize(detailFontSize).TextColor(tk.TextTertiary)
 	})
 }
