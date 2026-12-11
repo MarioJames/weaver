@@ -180,11 +180,15 @@ func TestAccountUsageCellsKeepCopyInsideColumn(t *testing.T) {
 			if !ok {
 				t.Fatalf("找不到配置链接文字：%q", tt.Texts())
 			}
-			if !aligned(configText.X, empty.X) {
-				t.Fatalf("配置链接 x=%.1f 没有与上方文字 x=%.1f 对齐", configText.X, empty.X)
-			}
-			if emptyConfig.W > 32 {
-				t.Fatalf("配置链接带了 %.0f 宽的内边距，文字没有左对齐", emptyConfig.W)
+			// Font fallback and desktop zoom change the width of the same word.
+			// Compare the rendered text and its button with the column edge.
+			for name, rect := range map[string]ui.Rect{"配置链接": configText, "配置按钮": emptyConfig} {
+				if !aligned(rect.X, empty.X) {
+					t.Fatalf("%s x=%.1f 没有与上方文字 x=%.1f 对齐", name, rect.X, empty.X)
+				}
+				if rect.X+rect.W > columnRight+0.5 {
+					t.Fatalf("%s 越过列宽 %.0f：%+v", name, columnRight, rect)
+				}
 			}
 
 			spent, ok := tt.Find("$3.10")
@@ -198,9 +202,6 @@ func TestAccountUsageCellsKeepCopyInsideColumn(t *testing.T) {
 			config, ok := tt.Find("配置用量 OpenAI API（dsh）")
 			if !ok {
 				t.Fatalf("找不到有用量行的配置按钮：%q", tt.Texts())
-			}
-			if config.W > 32 {
-				t.Fatalf("有用量行的配置链接带了 %.0f 宽的内边距", config.W)
 			}
 			for name, rect := range map[string]ui.Rect{"金额": spent, "次数": runs, "配置": config} {
 				if !aligned(rect.X, spent.X) {
