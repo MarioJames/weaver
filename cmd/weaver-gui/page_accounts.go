@@ -52,11 +52,20 @@ func accountsFor(a *app) *accountsState {
 }
 
 func (a *app) accountsPage(c *ui.Context) {
+	const checkKey = "accounts:check-all"
 	w, _ := c.Size()
 	st := accountsFor(a)
 	a.pageHeader(c, "账号", fmt.Sprintf("%d 个账号", len(a.snapshot.Accounts)), func() {
-		a.button(c, "accounts:check-all", "全部检查", func() {
-			a.action("accounts:check-all", func() (string, error) {
+		button := func(label string, variant action.ButtonVariant) ui.Element {
+			return action.Button(c, label, action.ButtonProps{Variant: variant, Size: theme.Large}).
+				FontSize(bodyFontSize)
+		}
+		checkLabel := "全部检查"
+		if a.busy[checkKey] {
+			checkLabel += "中…"
+		}
+		if button(checkLabel, action.Default).Disabled(a.busy[checkKey]).Clicked() {
+			a.action(checkKey, func() (string, error) {
 				err := a.client.call("account.check", map[string]any{}, nil)
 				if err == nil {
 					a.refresh()
@@ -67,15 +76,15 @@ func (a *app) accountsPage(c *ui.Context) {
 					a.showToast("已检查全部账号")
 				}
 			})
-		})
-		if action.Button(c, "导入本地账号", action.ButtonProps{}).Clicked() {
+		}
+		if button("导入本地账号", action.Default).Clicked() {
 			st.form = &accountForm{Mode: "import", Engine: "claude", Kind: "subscription", LoginSource: "existing"}
 		}
-		if ui.PrimaryButton(c, "接入账号").Clicked() {
+		if button("接入账号", action.Primary).Clicked() {
 			st.form = newAccountForm()
 		}
 	})
-	fieldError(c, a.errors["accounts:check-all"])
+	fieldError(c, a.errors[checkKey])
 	if len(a.snapshot.Accounts) == 0 {
 		stateEmpty(c, lucide.Users(), "还没有账号", "可以导入本机已登录的账号，也可以接入订阅账号或 API 渠道。", "接入账号", func() {
 			st.form = newAccountForm()
