@@ -45,7 +45,7 @@ func TestDebaterSections(t *testing.T) {
 					t.Fatalf("missing execution row %s", w.ID)
 				}
 			}
-			for _, text := range []string{"6 个候选", "甲方", "乙方", "对谈人", "codex · gpt-6-astra", "其余 4 个未评分：只在包指定它时使用。", "ChatGPT Pro 5x"} {
+			for _, text := range []string{"6 个候选", "甲方", "对谈人", "codex · gpt-6-astra", "其余 4 个未评分：只在包指定它时使用。", "ChatGPT Pro 5x", "添加对谈人"} {
 				if !tt.HasText(text) {
 					t.Fatalf("missing %s: %v", text, tt.Texts())
 				}
@@ -64,13 +64,8 @@ func TestDebaterSections(t *testing.T) {
 						t.Fatal(tt.Texts())
 					}
 				}
-			} else {
-				if !tt.HasText("未配置") {
-					t.Fatal(tt.Texts())
-				}
-				if _, ok := tt.Find("配置乙方"); !ok {
-					t.Fatal(tt.Texts())
-				}
+			} else if _, ok := tt.Find("编辑乙方"); ok {
+				t.Fatal("empty seat appears as a configured row")
 			}
 		})
 	}
@@ -116,9 +111,11 @@ func TestDebaterEditAndFailure(t *testing.T) {
 	}
 }
 
-func TestDebaterConfigureClearAndRounds(t *testing.T) {
+func TestDebaterAddDeleteAndRounds(t *testing.T) {
 	w, a, tt := debatersTester(t, false)
-	click(t, tt, "配置乙方")
+	click(t, tt, "添加对谈人")
+	click(t, tt, "乙方")
+	click(t, tt, "丙方")
 	click(t, tt, "claude")
 	click(t, tt, "codex")
 	click(t, tt, "ChatGPT Pro 5x")
@@ -131,7 +128,7 @@ func TestDebaterConfigureClearAndRounds(t *testing.T) {
 	if _, exists := p["intelligence"]; exists {
 		t.Fatal(p)
 	}
-	if p["id"] != "debater_b" || p["engine"] != "codex" || len(p["accounts"].([]any)) != 1 {
+	if p["id"] != "debater_c" || p["engine"] != "codex" || len(p["accounts"].([]any)) != 1 {
 		t.Fatal(p)
 	}
 	click(t, tt, "1 轮")
@@ -143,23 +140,45 @@ func TestDebaterConfigureClearAndRounds(t *testing.T) {
 	if rounds["key"] != "dialogue_rounds" || rounds["value"] != "2" {
 		t.Fatal(rounds)
 	}
-	click(t, tt, "编辑乙方")
-	click(t, tt, "清空席位")
+	click(t, tt, "删除丙方")
+	click(t, tt, "取消")
 	w.f.mu.Lock()
 	removed := len(w.removeCalls)
 	w.f.mu.Unlock()
 	if removed != 0 {
 		t.Fatal("removed without confirmation")
 	}
+	click(t, tt, "删除丙方")
 	click(t, tt, "确认移除")
-	waitFor(t, tt, a, func() bool { return len(a.snapshot.Workers) == 7 && !a.busy["worker:clear"] })
-	if !tt.HasText("未配置") {
-		t.Fatal(tt.Texts())
+	waitFor(t, tt, a, func() bool { return len(a.snapshot.Workers) == 7 && !a.busy["worker:debater_c:delete"] })
+	if _, ok := tt.Find("删除丙方"); ok {
+		t.Fatal("removed seat is still shown")
+	}
+	click(t, tt, "添加对谈人")
+	click(t, tt, "乙方")
+	if _, ok := tt.Find("丙方"); !ok {
+		t.Fatal("removed seat was not released")
 	}
 	w.f.mu.Lock()
 	defer w.f.mu.Unlock()
-	if len(w.removeCalls) != 1 || w.removeCalls[0]["id"] != "debater_b" {
+	if len(w.removeCalls) != 1 || w.removeCalls[0]["id"] != "debater_c" {
 		t.Fatal(w.removeCalls)
+	}
+}
+
+func TestDebaterEmptyListOffersAdd(t *testing.T) {
+	w, a, tt := debatersTester(t, false)
+	w.f.mu.Lock()
+	w.f.data.Workers = w.f.data.Workers[:6]
+	w.f.mu.Unlock()
+	a.refresh()
+	tt.Frame()
+	if !tt.HasText("还没有对谈人") {
+		t.Fatal(tt.Texts())
+	}
+	click(t, tt, "添加对谈人")
+	if _, ok := tt.Find("关闭候选编辑"); !ok {
+		t.Fatal("no add form available from empty list")
 	}
 }
 
@@ -340,6 +359,11 @@ func TestDebaterThreeSeatsAndAgyUI(t *testing.T) {
 	}
 	if _, ok := tt.Find("debater_c 能力分"); ok {
 		t.Fatal("debater_c leaked into execution workers table")
+	}
+	_ = tt.Click("添加对谈人")
+	tt.Frame()
+	if _, ok := tt.Find("关闭候选编辑"); ok {
+		t.Fatal("add form opened with all three seats occupied")
 	}
 
 	// Switch to Accounts page and verify agy subscription quota renders.

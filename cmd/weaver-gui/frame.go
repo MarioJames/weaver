@@ -1,5 +1,5 @@
 // 应用外框：左侧导航照 Lobe MyGo desktop 示例的 sidebar/navitem 做，
-// 窄窗口（<900）时导航收到内容上方；每页标题区由 pageHeader 统一。
+// 窄窗口时导航收到内容上方；每页标题区由 pageHeader 统一。
 package main
 
 import (
@@ -19,6 +19,9 @@ var navPages = []struct {
 	{"候选", lucide.Bot},
 	{"设置", lucide.Settings},
 }
+
+// Keep room for the account and worker tables before restoring the sidebar.
+const sidebarMinWidth = 1100
 
 func pageIcon(page string) *ui.SVG {
 	for _, p := range navPages {
@@ -63,7 +66,7 @@ func navItem(c *ui.Context, icon *ui.SVG, label string, active, compact bool) bo
 	return row.Clicked()
 }
 
-// navigation draws the sidebar, or the top bar under 900 DIPs.
+// navigation draws the sidebar or the top bar in compact windows.
 func (a *app) navigation(c *ui.Context, compact bool) {
 	if compact {
 		ui.Row(c).FillWidth().Shrink(0).Padding(4, 6).Gap(4).AlignItems(ui.Center).Children(func() {
@@ -88,7 +91,7 @@ func (a *app) navigation(c *ui.Context, compact bool) {
 		})
 		ui.Box(c).Grow(1)
 		if a.loaded && a.snapshot.Version != "" {
-			display.Text(c, "版本 "+a.snapshot.Version, display.TextProps{Type: display.TextSecondary, FontSize: 11}).Padding(12, 8)
+			display.Text(c, "版本 "+a.snapshot.Version, display.TextProps{Type: display.TextSecondary, FontSize: 12}).Padding(12, 8)
 		}
 	})
 }
@@ -111,7 +114,7 @@ func (a *app) pageHeader(c *ui.Context, title, subtitle string, actions func()) 
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(3).Children(func() {
 			ui.Text(c, title).FontSize(titleSize).FontWeight(600).TextColor(tk.Text).SingleLine()
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(subtitleSize).TextColor(tk.TextTertiary).SingleLine()
+				ui.Text(c, subtitle).FontSize(subtitleSize).TextColor(tk.TextSecondary).SingleLine()
 			}
 		})
 		if actions != nil {

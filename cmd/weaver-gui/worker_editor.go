@@ -30,8 +30,8 @@ type workerConfig struct {
 type workerPageState struct {
 	shown                                                          bool
 	debater                                                        bool
-	clearing                                                       bool
 	original                                                       *worker
+	debaterSlots                                                   []string
 	id, engine, model, effort, intelligence, parallel, description string
 	accounts                                                       []string
 	configs                                                        map[string]workerConfig
@@ -182,7 +182,7 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 						title = "编辑 " + s.id
 					}
 					if s.debater {
-						title = "配置" + debaterName(s.id)
+						title = "添加对谈人"
 						if s.original != nil {
 							title = "编辑" + debaterName(s.id)
 						}
@@ -191,14 +191,22 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 					close := ui.ButtonBase(c).Label("关闭候选编辑").Size(28, 28).Radius(tk.BorderRadiusSM).Center().
 						TextColor(tk.TextTertiary).Cursor(ui.CursorPointer)
 					close.Children(func() { ui.Icon(c, lucide.X()).FontSize(16) })
-					if close.Disabled(a.busy["worker:save"] || a.busy["worker:clear"]).Clicked() {
+					if close.Disabled(a.busy["worker:save"]).Clicked() {
 						s.shown = false
 					}
 				})
 				ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.Split)
 				ui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Padding(20, 24).Children(func() {
 					ui.Column(c).Gap(12).Children(func() {
-						if !s.debater {
+						if s.debater && s.original == nil {
+							formRow(c, "席位", func(label ui.Element) {
+								options := make([]field.SelectOption, 0, len(s.debaterSlots))
+								for _, id := range s.debaterSlots {
+									options = append(options, field.SelectOption{Value: id, Label: debaterName(id)})
+								}
+								field.Select(c, &s.id, field.SelectProps{Options: options}).Label("席位").LabelledBy(label)
+							})
+						} else if !s.debater {
 							workerInput(c, "ID", &s.id, s.original != nil)
 						}
 						formRow(c, "引擎", func(label ui.Element) {
@@ -293,51 +301,22 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 				})
 				ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.Split)
 				ui.Row(c).Padding(14, 20).Gap(8).Wrap().Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					saving := a.busy["worker:save"] || a.busy["worker:clear"]
-					if s.debater && s.original != nil {
-						if s.clearing {
-							display.Text(c, "确认清空"+debaterName(s.id)+"？", display.TextProps{})
-							if ui.Button(c, "保留席位").Disabled(saving).Clicked() {
-								s.clearing = false
-							}
-							if ui.Button(c, "确认移除").Disabled(saving).Clicked() {
-								id := s.id
-								a.action("worker:clear", func() (string, error) {
-									err := a.client.call("worker.remove", map[string]string{"id": id}, nil)
-									if err == nil {
-										a.refresh()
-									}
-									return "", err
-								}, func(_ string, err error) {
-									if err != nil {
-										s.err = err.Error()
-									} else {
-										s.shown = false
-									}
-								})
-							}
-						} else if ui.Button(c, "清空席位").Disabled(saving).Clicked() {
-							s.clearing = true
-						}
-					}
-					if ui.Button(c, "取消").Disabled(saving).Clicked() {
+					if ui.Button(c, "取消").Disabled(a.busy["worker:save"]).Clicked() {
 						s.shown = false
 					}
 					a.primaryButton(c, "worker:save", "保存", func() {
-						if !saving {
-							s.save(a)
-						}
+						s.save(a)
 					})
 				})
 			})
-			if !a.busy["worker:save"] && !a.busy["worker:clear"] && (panel.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape)) {
+			if !a.busy["worker:save"] && (panel.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape)) {
 				s.shown = false
 			}
 		})
 	})
 }
 func (s *workerPageState) save(a *app) {
-	if a.busy["worker:save"] || a.busy["worker:clear"] {
+	if a.busy["worker:save"] {
 		return
 	}
 	if s.debater {

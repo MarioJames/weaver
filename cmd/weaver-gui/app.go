@@ -250,13 +250,15 @@ func (a *app) view(c *ui.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	theme.Apply(c)
+	// Keep the desktop type, controls and their spacing in the same proportion.
+	c.SetZoom(1.125)
 	// The tester has no native Window to invalidate. Its clock pumps pending results.
 	if a.invalidate == nil {
 		c.After(100 * time.Millisecond)
 	}
 	tk := theme.TokensOf(c)
 	width, _ := c.Size()
-	compact := width < 900
+	compact := width < sidebarMinWidth
 	var root ui.Element
 	if compact {
 		root = ui.Column(c)

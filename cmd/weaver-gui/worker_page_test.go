@@ -118,7 +118,7 @@ func (w *workerRPC) respond(conn net.Conn, req rpc.Request) {
 		}
 		data, _ := json.Marshal(p)
 		json.Unmarshal(data, &f.data.Workers[pos])
-		if p["id"] == "debater_a" || p["id"] == "debater_b" {
+		if p["id"] == "debater_a" || p["id"] == "debater_b" || p["id"] == "debater_c" {
 			f.data.Workers[pos].Role = "debater"
 		}
 		result = f.data.Workers[pos]

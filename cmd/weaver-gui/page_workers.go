@@ -25,6 +25,7 @@ func (a *app) workersPage(c *ui.Context) {
 			}
 		})
 		width, _ := c.Size()
+		narrow := width < 1200
 		switch {
 		case len(a.executionWorkers()) == 0:
 			stateEmpty(c, lucide.Bot(), "还没有候选", "候选决定一个包交给哪个引擎、模型和账号。先从已在用的账号建一个。", "新建候选", func() {
@@ -32,13 +33,13 @@ func (a *app) workersPage(c *ui.Context) {
 			})
 		default:
 			a.workerShares(c)
-			if width < 1080 {
+			if narrow {
 				a.workerCards(c, state)
 			} else {
 				a.workerTable(c, state)
 			}
 		}
-		a.debaterSection(c, state, width < 1080)
+		a.debaterSection(c, state, width < 1120)
 	})
 	state.drawer(a, c)
 }
@@ -85,10 +86,38 @@ func debaterName(id string) string {
 
 func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool) {
 	tk := theme.TokensOf(c)
-	ui.Column(c).Gap(12).Padding(24, 0, 0, 0).Children(func() {
-		display.Text(c, "对谈人", display.TextProps{Strong: true, FontSize: 16})
-		display.Text(c, "设计对谈固定由这些席位出方案并互评（配置丙方后启用三方对谈）。对谈人不参与工作包的选路。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
-		ui.Column(c).Gap(0).Border(1, tk.BorderSecondary).Radius(10).Clip().Children(func() {
+	configured := make(map[string]worker, 3)
+	for _, w := range a.snapshot.Workers {
+		if w.Role == "debater" {
+			configured[w.ID] = w
+		}
+	}
+	var seats []worker
+	var vacant []string
+	for _, id := range []string{"debater_a", "debater_b", "debater_c"} {
+		if w, ok := configured[id]; ok {
+			seats = append(seats, w)
+		} else {
+			vacant = append(vacant, id)
+		}
+	}
+	ui.Column(c).Gap(14).Padding(28, 0, 0, 0).Children(func() {
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			display.Text(c, "对谈人", display.TextProps{Strong: true, FontSize: 16}).Grow(1)
+			add := action.Button(c, "添加对谈人", action.ButtonProps{}).Disabled(len(vacant) == 0)
+			if len(vacant) > 0 && add.Clicked() {
+				state.openDebater(a, vacant[0], nil)
+				state.debaterSlots = vacant
+			}
+		})
+		display.Text(c, "默认由甲方和乙方互评，添加丙方后可进行三方对谈。", display.TextProps{Type: display.TextSecondary, FontSize: 12})
+		ui.Column(c).Border(1, tk.BorderSecondary).Radius(10).Clip().Children(func() {
+			if len(seats) == 0 {
+				ui.Column(c).Padding(18, 16).Children(func() {
+					display.Text(c, "还没有对谈人", display.TextProps{Type: display.TextSecondary})
+				})
+				return
+			}
 			if !narrow {
 				ui.Row(c).Padding(10, 12).Gap(16).Background(tk.FillQuaternary).Children(func() {
 					for i, label := range []string{"席位", "引擎与模型", "思考力度", "账号", "操作"} {
@@ -98,24 +127,17 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 					}
 				})
 			}
-			seats := []string{"debater_a", "debater_b", "debater_c"}
-			for i, id := range seats {
-				var seat *worker
-				for _, w := range a.snapshot.Workers {
-					if w.ID == id {
-						v := w
-						seat = &v
-						break
-					}
-				}
+			for i, seat := range seats {
+				id := seat.ID
 				name := debaterName(id)
+				deleteKey := "worker:" + id + ":delete"
 				identity := func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 						avoid := ""
-						switch i {
-						case 1:
+						switch id {
+						case "debater_b":
 							avoid = "debater_a"
-						case 2:
+						case "debater_c":
 							avoid = "debater_b"
 						}
 						taskAvatarAvoid(c, id, avoid, 24)
@@ -124,16 +146,6 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 					})
 				}
 				details := func(col int) {
-					if seat == nil {
-						if col == 1 {
-							placeholder := "未配置"
-							if id == "debater_c" {
-								placeholder = "未配置（可选）"
-							}
-							display.Text(c, placeholder, display.TextProps{Type: display.TextSecondary})
-						}
-						return
-					}
 					switch col {
 					case 1:
 						display.Text(c, seat.Engine+" · "+seat.Model, display.TextProps{FontSize: 13}).MaxLines(2)
@@ -163,13 +175,20 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 					}
 				}
 				operation := func() {
-					label := "编辑"
-					if seat == nil {
-						label = "配置"
-					}
-					if action.Button(c, label, action.ButtonProps{Size: theme.Small}).Label(label + name).Clicked() {
-						state.openDebater(a, id, seat)
-					}
+					ui.Row(c).Gap(6).Children(func() {
+						if action.Button(c, "编辑", action.ButtonProps{Size: theme.Small}).Label("编辑" + name).Disabled(a.busy[deleteKey]).Clicked() {
+							state.openDebater(a, id, &seat)
+						}
+						if action.Button(c, "删除", action.ButtonProps{Size: theme.Small}).Label("删除" + name).Disabled(a.busy[deleteKey]).Clicked() {
+							body := "删除后需补齐甲方和乙方，才能发起默认对谈。"
+							if id == "debater_c" {
+								body = "删除后，默认对谈由甲方和乙方进行。"
+							}
+							a.confirm("删除"+name+"对谈人", body, func() {
+								a.write(deleteKey, "worker.remove", map[string]string{"id": id})
+							})
+						}
+					})
 				}
 				if narrow {
 					ui.Column(c).Key("debater:" + id).Padding(16).Gap(10).Children(func() {
@@ -179,13 +198,16 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 						}
 					})
 				} else {
-					ui.Row(c).Key("debater:"+id).Padding(10, 12).Gap(16).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Key("debater:"+id).Padding(12, 12).Gap(16).AlignItems(ui.Center).Children(func() {
 						debaterCell(c, 0, identity)
 						for col := 1; col <= 3; col++ {
 							debaterCell(c, col, func() { details(col) })
 						}
 						debaterCell(c, 4, operation)
 					})
+				}
+				if err := a.errors[deleteKey]; err != "" {
+					ui.Column(c).Padding(0, 12, 10, 12).Children(func() { fieldError(c, err) })
 				}
 				if i < len(seats)-1 {
 					ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.Split)
@@ -211,7 +233,6 @@ func (a *app) debaterSection(c *ui.Context, state *workerPageState, narrow bool)
 					a.saveSetting(key, f.value)
 				}
 			})
-			display.Text(c, "父 Agent 发起时可以另行指定", display.TextProps{Type: display.TextSecondary, FontSize: 12})
 			fieldError(c, f.err)
 		})
 	})
@@ -227,9 +248,9 @@ func debaterCell(c *ui.Context, col int, body func()) {
 	case 2:
 		e.Width(96)
 	case 3:
-		e.Grow(1.8).Basis(0).MinWidth(240)
+		e.Grow(1.3).Basis(0).MinWidth(180)
 	case 4:
-		e.Width(76)
+		e.Width(128)
 	}
 	e.Children(body)
 }

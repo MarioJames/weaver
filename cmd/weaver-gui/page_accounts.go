@@ -77,7 +77,7 @@ func (a *app) accountsPage(c *ui.Context) {
 		stateEmpty(c, lucide.Users(), "还没有账号", "接入 Claude、Codex、opencode 订阅账号或 dsh 渠道后，这里会显示状态、候选和用量。", "接入账号", func() {
 			st.form = newAccountForm()
 		})
-	} else if w < 1090 {
+	} else if w < 900 {
 		a.accountCards(c)
 	} else {
 		a.accountsTable(c)

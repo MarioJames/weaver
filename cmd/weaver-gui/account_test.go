@@ -564,6 +564,8 @@ func TestAccountsA23CandidateEfforts(t *testing.T) {
 	edit(t, tt, "模型 1 最大输出", "128000", false)
 	click(t, tt, "模型 1 力度 xhigh")
 	click(t, tt, "模型 1 力度 max")
+	// At the desktop reading scale, the rest of the form continues below the fold.
+	tt.Scroll(1100, 740, 0, 260)
 	click(t, tt, "同时建候选")
 	accountFormValue(t, a, func(form *accountForm) {
 		if got := strings.Join(form.candidateEfforts(), ","); got != "xhigh,max" {
