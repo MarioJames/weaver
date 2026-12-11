@@ -95,6 +95,51 @@ func localLoginEnv(a Account) map[string]string {
 	return env
 }
 
+// LocalLoginQuotaDir resolves the active file-based login context for quota reads.
+func (a Account) LocalLoginQuotaDir() (string, error) {
+	if dir := a.LocalLoginDir(); dir != "" {
+		return dir, nil
+	}
+	var override, fallback string
+	env := localLoginEnv(a)
+	switch a.Engine {
+	case "claude":
+		override, fallback = env["CLAUDE_CONFIG_DIR"], ".claude"
+	case "codex":
+		override, fallback = env["CODEX_HOME"], ".codex"
+	default:
+		return "", errors.New("此账号没有可直接读取的登录目录")
+	}
+	if filepath.IsAbs(override) {
+		return override, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", errors.New("无法确定本机用户目录")
+	}
+	if override == "" {
+		override = fallback
+	}
+	return filepath.Join(home, override), nil
+}
+
+// ReadLocalAgyUsage lets Antigravity use its own desktop login, including keyring accounts.
+func (a Account) ReadLocalAgyUsage(ctx context.Context) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "agy", "usage", "--json")
+	cmd.Dir, _ = os.UserHomeDir()
+	cmd.Env = CleanEnv(localLoginEnv(a))
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, errors.New("读取 Antigravity 额度超时")
+	}
+	if err != nil {
+		return nil, errors.New("无法读取 Antigravity 额度，请在原工具中检查登录和用量")
+	}
+	return out, nil
+}
+
 func checkLocalLogin(ctx context.Context, a Account) (bool, string) {
 	name := LocalLoginName(a.Engine)
 	if name == "" {

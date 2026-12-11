@@ -93,5 +93,8 @@ func (a *app) saveLocalAccountForm(f *accountForm) {
 			return
 		}
 		a.showToast("本地账号已接入")
+		if imported.Quota != nil {
+			a.write("account:quota:"+imported.ID, "account.quota", map[string]any{"id": imported.ID})
+		}
 	})
 }

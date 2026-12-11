@@ -93,7 +93,11 @@ func (t *tx) loadRouting() (*routing, error) {
 			}
 			ra := accounts[a.ID]
 			if ra == nil {
-				ra = &routeAccount{Snapshot: parseQuota(quotaText), Account: a, Running: perAccount[a.ID]}
+				ra = &routeAccount{Account: a, Running: perAccount[a.ID]}
+				// Quota for a shared native login is informational.
+				if !a.UsesLocalLogin() {
+					ra.Snapshot = parseQuota(quotaText)
+				}
 				name := a.Label
 				if name == "" {
 					name = a.ID

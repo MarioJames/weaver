@@ -247,8 +247,11 @@ func (k *Kernel) Accounts() ([]*Account, error) {
 			if a.LocalLogin = login.UsesLocalLogin(); a.LocalLogin {
 				a.AuthDir = login.LocalLoginDir()
 			}
-			if !a.LocalLogin && supportsQuota(a.Engine, a.Kind) {
+			if supportsQuota(a.Engine, a.Kind) {
 				a.Quota = quotaView(quotaText, quotaChecked, quotaError, k.now())
+				if a.LocalLogin {
+					a.Quota.Factor = 1
+				}
 			}
 			if a.Kind == "api" {
 				settings[a.ID] = s

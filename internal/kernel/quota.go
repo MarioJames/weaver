@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MarioJames/weaver/internal/engine"
 	"github.com/MarioJames/weaver/internal/quota"
 )
 
@@ -53,9 +54,6 @@ func (k *Kernel) refreshQuota(ctx context.Context, id string) (*Account, error) 
 	if err != nil {
 		return nil, err
 	}
-	if a.UsesLocalLogin() {
-		return nil, errf("UNSUPPORTED", "本地账号请在原工具中查看额度")
-	}
 	if !supportsQuota(a.Engine, a.Kind) {
 		return nil, errf("UNSUPPORTED", "只有 Codex、Claude、OpenCode、Antigravity 的订阅账号有额度窗口")
 	}
@@ -63,7 +61,7 @@ func (k *Kernel) refreshQuota(ctx context.Context, id string) (*Account, error) 
 	_ = k.read(func() error {
 		return k.db.QueryRow(`SELECT COUNT(*) FROM attempts WHERE account_id=? AND state IN (?,?)`, id, StateLaunch, StateRunning).Scan(&active)
 	})
-	s, fetchErr := k.quotaClient.Fetch(ctx, quota.Source{Engine: a.Engine, AuthDir: a.AuthDir, SkipRefresh: active > 0}, k.now())
+	s, fetchErr := k.fetchAccountQuota(ctx, a, active > 0)
 	message := ""
 	if fetchErr != nil {
 		message = "额度读取失败"
@@ -71,9 +69,12 @@ func (k *Kernel) refreshQuota(ctx context.Context, id string) (*Account, error) 
 		if errors.As(fetchErr, &qe) {
 			message = qe.Message
 			if qe.Kind == "renewal_pending" {
-				if active > 0 {
+				switch {
+				case a.UsesLocalLogin():
+					message = "本地登录已到期，请在原工具中打开账号完成续期后刷新"
+				case active > 0:
 					message = "访问令牌已到期，等待运行中的引擎续期"
-				} else {
+				default:
 					message = "访问令牌已到期，等待引擎下次运行续期"
 				}
 			}
@@ -98,6 +99,25 @@ func (k *Kernel) refreshQuota(ctx context.Context, id string) (*Account, error) 
 		return nil, err
 	}
 	return k.Account(id)
+}
+
+func (k *Kernel) fetchAccountQuota(ctx context.Context, a engine.Account, active bool) (*quota.Snapshot, error) {
+	source := quota.Source{Engine: a.Engine, AuthDir: a.AuthDir, SkipRefresh: active}
+	if a.UsesLocalLogin() {
+		if a.Engine == "agy" && a.LocalLoginDir() == "" {
+			output, err := a.ReadLocalAgyUsage(ctx)
+			if err != nil {
+				return nil, &quota.Error{Message: err.Error()}
+			}
+			return quota.ParseAgyUsage(output, k.now())
+		}
+		dir, err := a.LocalLoginQuotaDir()
+		if err != nil {
+			return nil, &quota.Error{Message: err.Error()}
+		}
+		source.AuthDir, source.SkipRefresh = dir, true
+	}
+	return k.quotaClient.Fetch(ctx, source, k.now())
 }
 
 // RefreshQuotas refreshes one account or all supported accounts, including
@@ -126,7 +146,7 @@ func (k *Kernel) refreshQuotas(ctx context.Context, id string, enabledOnly bool)
 	}
 	out := []*Account{}
 	for _, a := range accounts {
-		if a.LocalLogin || !supportsQuota(a.Engine, a.Kind) || (enabledOnly && !a.Enabled) {
+		if !supportsQuota(a.Engine, a.Kind) || (enabledOnly && !a.Enabled) {
 			continue
 		}
 		if ctx.Err() != nil {

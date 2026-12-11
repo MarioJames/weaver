@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/MarioJames/weaver/internal/engine"
 	"github.com/MarioJames/weaver/internal/quota"
 )
 
@@ -115,6 +117,49 @@ func TestRefreshQuotaSuccessUnsupportedAndPrivacy(t *testing.T) {
 	}
 	if _, err := f.k.RefreshQuota("missing"); err == nil || AsError(err).Code != "NOT_FOUND" {
 		t.Fatal(err)
+	}
+	assertQuotaPrivate(t, f)
+}
+
+func TestImportedClaudeQuotaReadsWithoutOwningNativeLogin(t *testing.T) {
+	f := newFixture(t)
+	f.k.now = func() time.Time { return quotaTestNow }
+	f.k.check = func(a engine.Account) (bool, string) { return a.UsesLocalLogin(), "" }
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	quotaCredential(t, dir, quotaTestNow.Add(time.Hour))
+	var renewals atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			renewals.Add(1)
+			t.Error("额度读取不应替本地工具续期")
+			http.Error(w, "unexpected renewal", http.StatusBadRequest)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+quotaTestToken {
+			t.Error("额度查询未使用所导入的账号")
+		}
+		quotaResponse(w, 42)
+	}))
+	t.Cleanup(server.Close)
+	f.k.quotaClient = &quota.Client{HTTP: server.Client(), ClaudeURL: server.URL, ClaudeTokenURL: server.URL}
+	imported, err := f.k.ImportLocalAccount("claude", "本机订阅", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := f.k.refreshQuotas(t.Context(), "", true)
+	if err != nil || len(refreshed) != 1 || refreshed[0].ID != imported.ID {
+		t.Fatalf("自动刷新应包含尚未绑定候选的本地订阅：%+v / %v", refreshed, err)
+	}
+	got, err := f.k.Account(imported.ID)
+	if err != nil || got.Quota == nil || len(got.Quota.Windows) != 2 ||
+		got.Quota.Windows[0].UsedPercent != 42 || got.Quota.Factor != 1 {
+		t.Fatalf("本地账号应显示读到的额度：%+v / %v", got, err)
+	}
+	quotaCredential(t, dir, quotaTestNow.Add(-time.Hour))
+	got, err = f.k.RefreshQuota(imported.ID)
+	if err != nil || got.Quota.Error == "" || got.Quota.Windows[0].UsedPercent != 42 || !got.Ready || renewals.Load() != 0 {
+		t.Fatalf("到期后应保留历史额度和登录状态，等待原工具续期：%+v / %v", got, err)
 	}
 	assertQuotaPrivate(t, f)
 }

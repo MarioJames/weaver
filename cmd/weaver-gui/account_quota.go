@@ -49,7 +49,7 @@ func quotaExpiryDate(ms int64) string {
 	return time.UnixMilli(ms).Local().Format("01-02") + " 到期"
 }
 func hasQuota(acc account) bool {
-	return !acc.LocalLogin && acc.Kind == "subscription" && (acc.Engine == "codex" || acc.Engine == "claude" || acc.Engine == "opencode" || acc.Engine == "agy")
+	return acc.Kind == "subscription" && (acc.Engine == "codex" || acc.Engine == "claude" || acc.Engine == "opencode" || acc.Engine == "agy")
 }
 
 // quotaWindows are the windows of a snapshot that was actually read.
@@ -164,7 +164,14 @@ const quotaLineHeight = 18
 func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 	tk := theme.TokensOf(c)
 	if !hasQuotaData(acc) {
-		display.Text(c, "—", display.TextProps{Type: display.TextSecondary})
+		label := "—"
+		if acc.LocalLogin && acc.Quota != nil && acc.Quota.Error == "" {
+			label = "尚未读取额度"
+			if acc.Quota.CheckedAt != 0 {
+				label = "原工具未返回额度窗口"
+			}
+		}
+		display.Text(c, label, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize})
 		return
 	}
 	windows := quotaWindows(acc)

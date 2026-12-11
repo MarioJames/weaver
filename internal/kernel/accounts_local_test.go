@@ -24,7 +24,7 @@ func TestImportLocalAccountReusesOneRecordAndRoutesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.ID != repeat.ID || repeat.Label != "本机订阅" || !repeat.Ready || !repeat.LocalLogin || repeat.Quota != nil {
+	if first.ID != repeat.ID || repeat.Label != "本机订阅" || !repeat.Ready || !repeat.LocalLogin {
 		t.Fatalf("重复导入应该复用原账号：%+v / %+v", first, repeat)
 	}
 	encoded, err := json.Marshal(repeat)
@@ -37,9 +37,6 @@ func TestImportLocalAccountReusesOneRecordAndRoutesIt(t *testing.T) {
 	account, err := f.k.EngineAccount(repeat.ID)
 	if err != nil || !account.UsesLocalLogin() {
 		t.Fatalf("加载账号丢失本机登录：%+v, %v", account, err)
-	}
-	if _, err := f.k.RefreshQuota(repeat.ID); err == nil {
-		t.Fatal("额度探测不应接管本机工具的凭据")
 	}
 	if err := f.k.RemoveAccount(repeat.ID); err != nil {
 		t.Fatal(err)

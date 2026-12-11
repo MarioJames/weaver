@@ -1020,10 +1020,12 @@ func TestUsageAmountsNeverReadWrong(t *testing.T) {
 
 func TestAccountQuotaRefresh(t *testing.T) {
 	f := newAccountService(t)
+	local := f.find("import_e6f3c04da52965f2b7c02668")
+	local.LocalLogin = true
+	local.Quota = &accountQuota{Status: "unknown"}
 	a, tt := openAccounts(t, f)
-	// Nothing was read yet: the row keeps its dashes and offers no extra line.
-	if tt.HasText("读取于") {
-		t.Fatal("quota shown before it was read")
+	if tt.HasText("读取于") || !tt.HasText("尚未读取额度") {
+		t.Fatalf("本地账号在首次读取前应显示待刷新状态：%v", tt.Texts())
 	}
 	openAccountMore(t, tt, "Claude 5x Max")
 	click(t, tt, "刷新额度 Claude 5x Max")
