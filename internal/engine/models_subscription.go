@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"time"
 )
@@ -22,28 +23,38 @@ func DiscoverSubscriptionModels(ctx context.Context, a Account) ([]ModelOption, 
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
+	dir := a.AuthDir
+	if a.UsesLocalLogin() {
+		dir, _ = os.UserHomeDir()
+	}
 	var models []ModelOption
 	var err error
 	switch a.Engine {
 	case "codex":
-		cmd := exec.CommandContext(ctx, "codex", "app-server", "--listen", "stdio://",
-			"-c", `model_provider="openai"`, "-c", `cli_auth_credentials_store="file"`, "-c", `forced_login_method="chatgpt"`)
-		cmd.Dir = a.AuthDir
-		cmd.Env = CleanEnv(map[string]string{"CODEX_HOME": a.AuthDir})
+		env, options := codexSubscriptionOptions(a)
+		args := append([]string{"app-server", "--listen", "stdio://"}, options...)
+		cmd := exec.CommandContext(ctx, "codex", args...)
+		cmd.Dir = dir
+		cmd.Env = CleanEnv(env)
 		models, err = readModelProcess(cmd, codexModelCatalog)
 	case "claude":
 		cmd := exec.CommandContext(ctx, "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
 			"--verbose", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands")
-		cmd.Dir = a.AuthDir
-		cmd.Env = CleanEnv(map[string]string{"CLAUDE_CONFIG_DIR": a.AuthDir, "CLAUDE_CODE_ENTRYPOINT": "sdk-ts"})
+		env := map[string]string{"CLAUDE_CONFIG_DIR": a.AuthDir}
+		if a.UsesLocalLogin() {
+			env = localLoginEnv(a)
+		}
+		env["CLAUDE_CODE_ENTRYPOINT"] = "sdk-ts"
+		cmd.Dir = dir
+		cmd.Env = CleanEnv(env)
 		models, err = readModelProcess(cmd, claudeModelCatalog)
 	case "agy":
-		env, envErr := agyAccountEnv(a.AuthDir)
+		env, envErr := agySubscriptionEnv(a)
 		if envErr != nil {
 			return nil, errors.New("无法准备 Antigravity 账号目录")
 		}
 		cmd := exec.CommandContext(ctx, "agy", "--output-format", "json", "models")
-		cmd.Dir = a.AuthDir
+		cmd.Dir = dir
 		cmd.Env = CleanEnv(env)
 		var output []byte
 		output, err = cmd.Output()

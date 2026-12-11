@@ -12,7 +12,7 @@ import (
 )
 
 type accountForm struct {
-	Mode      string // "add" or "edit"
+	Mode      string // "add", "edit" or "import"
 	ID        string
 	Engine    string
 	Kind      string
@@ -20,6 +20,10 @@ type accountForm struct {
 	APIKey    string
 	HasAPIKey bool
 	HadConfig bool
+
+	LocalLogin  bool
+	LoginSource string
+	LocalDir    string
 
 	Provider    string
 	Protocol    string
@@ -57,7 +61,7 @@ func (a *app) openEdit(acc account) {
 	f := &accountForm{
 		Mode: "edit", ID: acc.ID, Engine: acc.Engine, Kind: acc.Kind, Label: accountLabel(acc),
 		HasAPIKey: acc.HasAPIKey, HadConfig: acc.HasConfig, Provider: acc.Provider, Protocol: acc.Protocol, BaseURL: acc.BaseURL,
-		CandidateIntelligence: "0",
+		CandidateIntelligence: "0", LocalLogin: acc.LocalLogin, LocalDir: acc.AuthDir,
 	}
 	st := accountsFor(a)
 	st.form = f
@@ -87,6 +91,9 @@ func (f *accountForm) title() string {
 	if f.Mode == "edit" {
 		return "编辑 " + f.Label
 	}
+	if f.Mode == "import" {
+		return "导入本地账号"
+	}
 	if f.Engine == "dsh" {
 		return "接入 dsh 渠道"
 	}
@@ -112,7 +119,15 @@ func (a *app) accountFormView(c *ui.Context) {
 			if action.Button(c, "取消", action.ButtonProps{}).Clicked() {
 				st.form = nil
 			}
-			a.primaryButton(c, "account:save", "保存并检查", func() { a.saveAccountForm(f) })
+			if f.Mode == "import" {
+				label := "导入账号"
+				if f.LoginSource == "new" {
+					label = "新建并登录"
+				}
+				a.primaryButton(c, "account:save", label, func() { a.saveLocalAccountForm(f) })
+			} else {
+				a.primaryButton(c, "account:save", "保存并检查", func() { a.saveAccountForm(f) })
+			}
 		},
 	}, func() {
 		ui.Column(c).Gap(12).Children(func() { a.accountFormBody(c, f) })
@@ -124,6 +139,10 @@ func (a *app) accountFormView(c *ui.Context) {
 
 func (a *app) accountFormBody(c *ui.Context, f *accountForm) {
 	fieldError(c, f.Err)
+	if f.Mode == "import" {
+		a.localAccountFields(c, f)
+		return
+	}
 	ui.Column(c).Gap(12).Children(func() {
 		if f.Mode == "edit" {
 			formRow(c, "ID", func(label ui.Element) {
@@ -195,7 +214,14 @@ func (a *app) accountFormBody(c *ui.Context, f *accountForm) {
 	}
 	if f.Kind != "api" {
 		formDivider(c)
-		formHelp(c, "订阅账号保存后用「登录」完成认证。")
+		if f.LocalLogin {
+			formHelp(c, "此账号使用原工具的登录。恢复登录后可在账号列表中点「检查」。")
+			if f.LocalDir != "" {
+				formRow(c, "登录目录", func(_ ui.Element) { formHelp(c, f.LocalDir) })
+			}
+		} else {
+			formHelp(c, "订阅账号保存后用「登录」完成认证。")
+		}
 		return
 	}
 	formDivider(c)

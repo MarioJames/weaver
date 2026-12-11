@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -70,7 +71,13 @@ var specs = map[string]*spec{
 				}
 			}
 			if a.Kind == "subscription" {
-				c.env["CLAUDE_CONFIG_DIR"] = a.AuthDir
+				if a.UsesLocalLogin() {
+					for key, value := range localLoginEnv(a) {
+						c.env[key] = value
+					}
+				} else {
+					c.env["CLAUDE_CONFIG_DIR"] = a.AuthDir
+				}
 			} else {
 				home, err := c.privateDir("claude-home")
 				if err != nil {
@@ -133,9 +140,11 @@ var specs = map[string]*spec{
 		prepare: func(c *launchCtx) error {
 			a := c.run.Account
 			if a.Kind == "subscription" {
-				c.env["CODEX_HOME"] = a.AuthDir
-				// Pin the account to its own file credentials: no keyring, no API key fallback.
-				c.extra = append(c.extra, "-c", `model_provider="openai"`, "-c", `cli_auth_credentials_store="file"`, "-c", `forced_login_method="chatgpt"`)
+				env, args := codexSubscriptionOptions(a)
+				for key, value := range env {
+					c.env[key] = value
+				}
+				c.extra = append(c.extra, args...)
 				return nil
 			}
 			if a.Config != "" {
@@ -247,7 +256,7 @@ var specs = map[string]*spec{
 			if a.AuthDir == "" {
 				return errors.New("账号没有认证目录")
 			}
-			env, err := agyAccountEnv(a.AuthDir)
+			env, err := agySubscriptionEnv(a)
 			if err != nil {
 				return err
 			}
@@ -379,12 +388,8 @@ func opencodeAccountEnv(root string) (map[string]string, error) {
 // disables desktop D-Bus keyring access so tokens stay per-account in
 // <root>/.gemini/antigravity-cli/antigravity-oauth-token.
 func agyAccountEnv(root string) (map[string]string, error) {
-	env := map[string]string{
-		"HOME":                     root,
-		"DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent",
-	}
-	for key, dir := range map[string]string{"XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data", "XDG_STATE_HOME": "state", "XDG_CACHE_HOME": "cache"} {
-		env[key] = filepath.Join(root, dir)
+	env := agyIsolatedEnv(root)
+	for _, key := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"} {
 		if err := os.MkdirAll(env[key], 0o700); err != nil {
 			return nil, err
 		}
@@ -393,6 +398,35 @@ func agyAccountEnv(root string) (map[string]string, error) {
 		return nil, err
 	}
 	return env, nil
+}
+
+func agyIsolatedEnv(root string) map[string]string {
+	return map[string]string{
+		"HOME":                     root,
+		"DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent",
+		"XDG_CONFIG_HOME":          filepath.Join(root, "config"),
+		"XDG_DATA_HOME":            filepath.Join(root, "data"),
+		"XDG_STATE_HOME":           filepath.Join(root, "state"),
+		"XDG_CACHE_HOME":           filepath.Join(root, "cache"),
+	}
+}
+
+func agySubscriptionEnv(a Account) (map[string]string, error) {
+	if a.UsesLocalLogin() {
+		return localLoginEnv(a), nil
+	}
+	return agyAccountEnv(a.AuthDir)
+}
+
+func codexSubscriptionOptions(a Account) (map[string]string, []string) {
+	args := []string{"-c", `model_provider="openai"`}
+	if a.UsesLocalLogin() {
+		// A forced login method can clear an existing login on mismatch.
+		return localLoginEnv(a), args
+	}
+	// Weaver-managed accounts use their own files and never the desktop keyring.
+	return map[string]string{"CODEX_HOME": a.AuthDir}, append(args,
+		"-c", `cli_auth_credentials_store="file"`, "-c", `forced_login_method="chatgpt"`)
 }
 
 // opencodeEnv builds the environment for a cold run or a resident server.
@@ -462,12 +496,18 @@ func CheckAccount(a Account) (bool, string) {
 	if _, err := exec.LookPath(s.bin); err != nil {
 		return false, "本机没有安装 " + s.bin
 	}
+	if a.UsesLocalLogin() {
+		return checkLocalLogin(context.Background(), a)
+	}
 	return s.ready(a)
 }
 
 // LoginCommand returns the engine's native sign-in command and the variables
 // that point it at the account's own credential directory.
 func LoginCommand(a Account) ([]string, map[string]string, error) {
+	if a.UsesLocalLogin() {
+		return nil, nil, errors.New("此账号使用本机登录，请在原工具中登录后再检查")
+	}
 	s := specs[a.Engine]
 	if s == nil || s.login == nil || a.Kind != "subscription" {
 		return nil, nil, fmt.Errorf("引擎 %s 的这类账号没有登录流程；API 账号请直接设置密钥", a.Engine)

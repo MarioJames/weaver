@@ -49,7 +49,7 @@ func quotaExpiryDate(ms int64) string {
 	return time.UnixMilli(ms).Local().Format("01-02") + " 到期"
 }
 func hasQuota(acc account) bool {
-	return acc.Kind == "subscription" && (acc.Engine == "codex" || acc.Engine == "claude" || acc.Engine == "opencode" || acc.Engine == "agy")
+	return !acc.LocalLogin && acc.Kind == "subscription" && (acc.Engine == "codex" || acc.Engine == "claude" || acc.Engine == "opencode" || acc.Engine == "agy")
 }
 
 // quotaWindows are the windows of a snapshot that was actually read.

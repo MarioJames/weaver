@@ -339,6 +339,13 @@ var methods = map[string]handler{
 		}
 		return map[string]any{"argv": argv, "env": env, "authDir": a.AuthDir}, nil
 	}),
+	"account.import-local": simple(func(s *Server, p struct {
+		Engine    string `json:"engine"`
+		Label     string `json:"label"`
+		Directory string `json:"directory"`
+	}) (any, error) {
+		return s.kernel.ImportLocalAccount(p.Engine, p.Label, p.Directory)
+	}),
 	"account.import": simple(func(s *Server, p struct {
 		Path  string `json:"path"`
 		Owner string `json:"owner"`

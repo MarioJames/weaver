@@ -249,6 +249,7 @@ type Account struct {
 	Kind        string        `json:"kind"`
 	Label       string        `json:"label,omitempty"`
 	AuthDir     string        `json:"authDir,omitempty"`
+	LocalLogin  bool          `json:"localLogin,omitempty"`
 	HasAPIKey   bool          `json:"hasApiKey,omitempty"`
 	HasConfig   bool          `json:"hasConfig,omitempty"`
 	BaseURL     string        `json:"baseUrl,omitempty"`

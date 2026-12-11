@@ -68,13 +68,16 @@ func (a *app) accountsPage(c *ui.Context) {
 				}
 			})
 		})
+		if action.Button(c, "导入本地账号", action.ButtonProps{}).Clicked() {
+			st.form = &accountForm{Mode: "import", Engine: "claude", Kind: "subscription", LoginSource: "existing"}
+		}
 		if ui.PrimaryButton(c, "接入账号").Clicked() {
 			st.form = newAccountForm()
 		}
 	})
 	fieldError(c, a.errors["accounts:check-all"])
 	if len(a.snapshot.Accounts) == 0 {
-		stateEmpty(c, lucide.Users(), "还没有账号", "接入 Claude、Codex、opencode 订阅账号或 dsh 渠道后，这里会显示状态、候选和用量。", "接入账号", func() {
+		stateEmpty(c, lucide.Users(), "还没有账号", "可以导入本机已登录的账号，也可以接入订阅账号或 API 渠道。", "接入账号", func() {
 			st.form = newAccountForm()
 		})
 	} else if w < 900 {
@@ -341,6 +344,9 @@ func accountLabel(acc account) string {
 
 func accountSubline(acc account) string {
 	parts := []string{acc.Engine, kindLabel(acc.Kind)}
+	if acc.LocalLogin {
+		parts = append(parts, "本地登录")
+	}
 	if acc.Provider != "" {
 		parts = append(parts, acc.Provider)
 	}
@@ -402,7 +408,7 @@ func (a *app) accountActions(c *ui.Context, acc account, open *bool) {
 		a.rowButton(c, "account:edit:"+acc.ID, "编辑", "编辑 "+label, func() { a.openEdit(acc) })
 
 		items := []overlay.MenuItem{}
-		if acc.Kind == "subscription" {
+		if acc.Kind == "subscription" && !acc.LocalLogin {
 			items = append(items, overlay.MenuItem{Key: "login", Label: "登录 " + label, Icon: lucide.LogIn()})
 		}
 		if hasQuota(acc) {
@@ -446,6 +452,9 @@ func (a *app) confirmDelete(acc account) {
 	label := accountLabel(acc)
 	ids := a.candidatesUsing(acc.ID)
 	body := "凭据目录会留在磁盘上。"
+	if acc.LocalLogin {
+		body = "删除后，原工具的登录仍然可用。"
+	}
 	if len(ids) == 0 {
 		body += "这个账号没有候选在用。"
 	} else {

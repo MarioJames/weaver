@@ -82,10 +82,58 @@ func (k *Kernel) AddAccount(in AccountInput) (*Account, error) {
 	return k.Account(in.ID)
 }
 
+// ImportLocalAccount links an existing native login. Checking the CLI happens
+// before writing anything; repeated imports of the same directory reuse the record.
+func (k *Kernel) ImportLocalAccount(kind, label, directory string) (*Account, error) {
+	ref, err := engine.ResolveLocalLogin(kind, strings.TrimSpace(directory))
+	if err != nil {
+		return nil, errf("INVALID", "%s", err.Error())
+	}
+	account := engine.Account{Engine: kind, Kind: "subscription", AuthDir: ref, Label: strings.TrimSpace(label)}
+	if account.Label == "" {
+		account.Label = engine.LocalLoginName(kind) + " 本地账号"
+	}
+	check := k.check
+	if check == nil {
+		check = engine.CheckAccount
+	}
+	if ready, reason := check(account); !ready {
+		return nil, errf("NOT_READY", "%s", reason)
+	}
+	err = k.write(func(t *tx) error {
+		// A folder already registered as a managed account keeps its existing record.
+		dir := account.LocalLoginDir()
+		if dir == "" {
+			dir = ref
+		}
+		err := t.QueryRow(`SELECT id, label FROM accounts WHERE engine=? AND kind='subscription'
+			AND auth_dir IN (?,?) ORDER BY created_at,id LIMIT 1`, kind, ref, dir).Scan(&account.ID, &account.Label)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if account.ID == "" {
+			account.ID = newID("acct_")
+			if _, err := t.Exec(`INSERT INTO accounts(id, engine, kind, label, auth_dir, created_at) VALUES(?,?,?,?,?,?)`,
+				account.ID, kind, account.Kind, account.Label, ref, t.now); err != nil {
+				return err
+			}
+		}
+		return t.recordAccountCheck(account, true, "")
+	})
+	if err != nil {
+		return nil, err
+	}
+	return k.Account(account.ID)
+}
+
 func (k *Kernel) UpdateAccount(id string, patch AccountPatch) (*Account, error) {
 	err := k.write(func(t *tx) error {
-		if _, err := accountSecrets(t, id); err != nil {
+		a, err := accountSecrets(t, id)
+		if err != nil {
 			return err
+		}
+		if a.UsesLocalLogin() && (patch.APIKey != nil || patch.Config != nil || patch.BaseURL != nil || patch.Provider != nil || patch.Protocol != nil) {
+			return errf("INVALID", "本地账号的登录由原工具管理")
 		}
 		set := func(col string, value any) error {
 			_, err := t.Exec(`UPDATE accounts SET `+col+`=? WHERE id=?`, value, id)
@@ -195,7 +243,11 @@ func (k *Kernel) Accounts() ([]*Account, error) {
 			if a.PausedUntil <= now {
 				a.PausedUntil, a.PauseReason = 0, ""
 			}
-			if supportsQuota(a.Engine, a.Kind) {
+			login := engine.Account{Kind: a.Kind, AuthDir: a.AuthDir}
+			if a.LocalLogin = login.UsesLocalLogin(); a.LocalLogin {
+				a.AuthDir = login.LocalLoginDir()
+			}
+			if !a.LocalLogin && supportsQuota(a.Engine, a.Kind) {
 				a.Quota = quotaView(quotaText, quotaChecked, quotaError, k.now())
 			}
 			if a.Kind == "api" {
@@ -226,8 +278,8 @@ func (k *Kernel) Accounts() ([]*Account, error) {
 	return out, err
 }
 
-// CheckAccounts recomputes readiness from the credential material on disk.
-// Dispatch only ever reads the stored answer, so it never touches the disk.
+// CheckAccounts recomputes readiness using the account's credential source.
+// Dispatch only reads the stored result.
 func (k *Kernel) CheckAccounts(ids ...string) {
 	if k.check == nil {
 		return
@@ -251,31 +303,34 @@ func (k *Kernel) CheckAccounts(ids ...string) {
 	for _, a := range accounts {
 		ready, reason := k.check(a)
 		k.report("account-check", a.ID, func(t *tx) error {
-			var was int
-			var wasReason string
-			if err := t.QueryRow(`SELECT ready, ready_reason FROM accounts WHERE id=?`, a.ID).Scan(&was, &wasReason); err != nil {
-				return nil
-			}
-			if _, err := t.Exec(`UPDATE accounts SET ready=?, ready_reason=?, checked_at=? WHERE id=?`, b2i(ready), reason, t.now, a.ID); err != nil {
-				return err
-			}
-			if was == b2i(ready) {
-				return nil
-			}
-			label := a.Label
-			if label == "" {
-				label = a.ID
-			}
-			message := fmt.Sprintf("账号「%s」已就绪", label)
-			if !ready {
-				message = fmt.Sprintf("账号「%s」未就绪：%s", label, reason)
-			}
-			if err := t.accountEvent(message); err != nil {
-				return err
-			}
-			return t.dispatch()
+			return t.recordAccountCheck(a, ready, reason)
 		})
 	}
+}
+
+func (t *tx) recordAccountCheck(a engine.Account, ready bool, reason string) error {
+	var was int
+	if err := t.QueryRow(`SELECT ready FROM accounts WHERE id=?`, a.ID).Scan(&was); err != nil {
+		return nil
+	}
+	if _, err := t.Exec(`UPDATE accounts SET ready=?, ready_reason=?, checked_at=? WHERE id=?`, b2i(ready), reason, t.now, a.ID); err != nil {
+		return err
+	}
+	if was == b2i(ready) {
+		return nil
+	}
+	label := a.Label
+	if label == "" {
+		label = a.ID
+	}
+	message := fmt.Sprintf("账号「%s」已就绪", label)
+	if !ready {
+		message = fmt.Sprintf("账号「%s」未就绪：%s", label, reason)
+	}
+	if err := t.accountEvent(message); err != nil {
+		return err
+	}
+	return t.dispatch()
 }
 
 func contains(list []string, s string) bool {

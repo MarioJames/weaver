@@ -82,12 +82,14 @@ Codex and Claude each write a proposal from the brief without seeing the other's
 ## Accounts, candidates, engines
 
 ```sh
-weaver account add --engine codex --kind subscription --id codex_sub --auth-dir ~/.codex
+weaver account import-local --engine codex --label "Local Codex"
 weaver account add --engine dsh --kind api --id dsh_openai --provider openai --api-key-env OPENAI_API_KEY
-weaver worker set codex_medium --engine codex --model <model> --effort medium --intelligence 8 --accounts codex_sub
+weaver worker set codex_medium --engine codex --model <model> --effort medium --intelligence 8 --accounts <imported-account-id>
 weaver worker list
 weaver config list            # max_parallel (32), stall_seconds (300), quota_refresh_minutes (5), resident (on)
 ```
+
+The desktop **Import local account** action lets Claude Code, Codex, and Antigravity use the current local login. For Antigravity you can also link an already signed-in independent CLI home with `--directory`. Importing the same source again returns the existing account. Choose **Create Weaver directory** in the desktop to open the tool's sign-in for a separate account. For linked accounts, the original tool manages credentials and displays quota.
 
 A candidate ("worker") is an engine, a model and an effort on one or more accounts. Each candidate has an `intelligence` rating from 1 to 10 that you set, and each package states the `intelligence` its instruction needs. A package only goes to candidates rated at least that high; among those, Weaver prefers the one with the better first-attempt acceptance rate, shorter typical duration, healthier subscription quota and lighter load. A candidate without a rating stays out of automatic routing and is used only when a package names it. `weaver account quota` shows the quota windows of subscription accounts. A vendor limit pauses the account and moves the package to another ready candidate.
 

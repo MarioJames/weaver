@@ -53,6 +53,9 @@ func (k *Kernel) refreshQuota(ctx context.Context, id string) (*Account, error) 
 	if err != nil {
 		return nil, err
 	}
+	if a.UsesLocalLogin() {
+		return nil, errf("UNSUPPORTED", "本地账号请在原工具中查看额度")
+	}
 	if !supportsQuota(a.Engine, a.Kind) {
 		return nil, errf("UNSUPPORTED", "只有 Codex、Claude、OpenCode、Antigravity 的订阅账号有额度窗口")
 	}
@@ -123,7 +126,7 @@ func (k *Kernel) refreshQuotas(ctx context.Context, id string, enabledOnly bool)
 	}
 	out := []*Account{}
 	for _, a := range accounts {
-		if !supportsQuota(a.Engine, a.Kind) || (enabledOnly && !a.Enabled) {
+		if a.LocalLogin || !supportsQuota(a.Engine, a.Kind) || (enabledOnly && !a.Enabled) {
 			continue
 		}
 		if ctx.Err() != nil {
