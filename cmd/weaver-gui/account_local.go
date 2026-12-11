@@ -24,31 +24,35 @@ func (a *app) localAccountFields(c *ui.Context, f *accountForm) {
 		formRow(c, "账号目录", func(label ui.Element) {
 			source := field.Select(c, &f.LoginSource, field.SelectProps{Size: theme.Small, Options: []field.SelectOption{
 				{Value: "existing", Label: "使用本地目录"},
-				{Value: "new", Label: "新建 Weaver 目录"},
+				{Value: "copy", Label: "复制到新目录"},
 			}}).FontSize(labelFontSize).Label("账号目录").LabelledBy(label).Disabled(busy)
 			if source.Changed() {
 				f.Err = ""
 			}
 		})
-		if f.LoginSource == "existing" && f.Engine == "agy" {
-			formRow(c, "独立目录", func(label ui.Element) {
+		if f.Engine == "agy" {
+			formRow(c, "来源目录", func(label ui.Element) {
 				formFieldStack(c, func() {
-					field.Input(c, &f.LocalDir, field.InputProps{Size: theme.Small, Placeholder: "留空使用当前本机登录"}).FontSize(labelFontSize).
-						Label("独立目录").LabelledBy(label).Disabled(busy)
+					placeholder := "留空使用当前本机登录"
+					if f.LoginSource == "copy" {
+						placeholder = "填写已登录的 Antigravity 目录"
+					}
+					field.Input(c, &f.LocalDir, field.InputProps{Size: theme.Small, Placeholder: placeholder}).FontSize(labelFontSize).
+						Label("来源目录").LabelledBy(label).Disabled(busy)
 					formHelp(c, "分别填写已经登录的目录，可以接入多个 Antigravity 账号。")
 				})
 			})
 		}
 		formRow(c, "名称", func(label ui.Element) {
 			placeholder := "留空使用工具名称"
-			if f.LoginSource == "new" {
-				placeholder = "例如：工作账号"
+			if f.LoginSource == "copy" {
+				placeholder = "留空使用默认副本名称"
 			}
 			field.Input(c, &f.Label, field.InputProps{Size: theme.Small, Placeholder: placeholder}).FontSize(labelFontSize).
 				Label("名称").LabelledBy(label).Disabled(busy)
 		})
-		if f.LoginSource == "new" {
-			formHelp(c, "Weaver 会创建独立目录，并打开工具的登录窗口。")
+		if f.LoginSource == "copy" {
+			formHelp(c, "Weaver 会把已有的订阅登录复制到独立目录，导入后可以直接使用。")
 		} else {
 			formHelp(c, "复用原工具的登录和续期。重复导入同一个目录会使用已有账号。")
 		}
@@ -57,19 +61,20 @@ func (a *app) localAccountFields(c *ui.Context, f *accountForm) {
 
 func (a *app) saveLocalAccountForm(f *accountForm) {
 	f.Err = ""
-	isNew := f.LoginSource == "new"
+	copyLogin := f.LoginSource == "copy"
 	label := strings.TrimSpace(f.Label)
-	if isNew && label == "" {
-		f.Err = "请为新账号填写名称"
+	dir := strings.TrimSpace(f.LocalDir)
+	if copyLogin && f.Engine == "agy" && dir == "" {
+		f.Err = "请填写已登录的 Antigravity 来源目录"
 		return
 	}
 	method := "account.import-local"
 	params := map[string]string{"engine": f.Engine, "label": label}
-	if isNew {
-		method = "account.add"
-		params["kind"] = "subscription"
-	} else if f.Engine == "agy" {
-		params["directory"] = strings.TrimSpace(f.LocalDir)
+	if copyLogin {
+		method = "account.copy-local"
+	}
+	if f.Engine == "agy" {
+		params["directory"] = dir
 	}
 	var imported account
 	st := accountsFor(a)
@@ -88,8 +93,8 @@ func (a *app) saveLocalAccountForm(f *accountForm) {
 			return
 		}
 		st.form = nil
-		if isNew {
-			a.openLogin(imported)
+		if copyLogin {
+			a.showToast("本地登录已复制到新目录")
 			return
 		}
 		a.showToast("本地账号已接入")

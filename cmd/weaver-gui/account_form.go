@@ -121,8 +121,8 @@ func (a *app) accountFormView(c *ui.Context) {
 			}
 			if f.Mode == "import" {
 				label := "导入账号"
-				if f.LoginSource == "new" {
-					label = "新建并登录"
+				if f.LoginSource == "copy" {
+					label = "复制并导入"
 				}
 				a.primaryButton(c, "account:save", label, func() { a.saveLocalAccountForm(f) })
 			} else {

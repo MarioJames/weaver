@@ -61,6 +61,85 @@ func TestImportLocalAccountRequiresSupportedNativeLogin(t *testing.T) {
 	}
 }
 
+func TestCopyLocalAccountCreatesReadyPrivateSubscription(t *testing.T) {
+	for _, tc := range []struct {
+		kind, name, body, want string
+	}{
+		{"claude", ".credentials.json", `{"claudeAiOauth":{"accessToken":"fixture"},"mcpOAuth":{"accessToken":"other"}}`, `{"claudeAiOauth":{"accessToken":"fixture"}}`},
+		{"codex", "auth.json", `{"auth_mode":"chatgpt","tokens":{"access_token":"fixture"}}`, `{"auth_mode":"chatgpt","tokens":{"access_token":"fixture"}}`},
+		{"agy", ".gemini/antigravity-cli/antigravity-oauth-token", `{"token":{"access_token":"fixture"}}`, `{"token":{"access_token":"fixture"}}`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			f := newFixture(t)
+			profile, bin := t.TempDir(), t.TempDir()
+			t.Setenv("CLAUDE_CONFIG_DIR", profile)
+			t.Setenv("CODEX_HOME", profile)
+			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			if err := os.WriteFile(filepath.Join(bin, tc.kind), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			sourceFile := filepath.Join(profile, tc.name)
+			if err := os.MkdirAll(filepath.Dir(sourceFile), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(sourceFile, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(profile, "unrelated"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var sourceDir string
+			if tc.kind == "agy" {
+				sourceDir = profile
+			}
+			account, err := f.k.CopyLocalAccount(tc.kind, "", sourceDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !account.Ready || account.LocalLogin || account.AuthDir != filepath.Join(f.home, "accounts", account.ID) {
+				t.Fatalf("未创建就绪的独立账号：%+v", account)
+			}
+			dstFile := filepath.Join(account.AuthDir, tc.name)
+			if b, err := os.ReadFile(dstFile); err != nil || string(b) != tc.want {
+				t.Fatalf("登录副本与预期不符：%v", err)
+			}
+			if b, err := os.ReadFile(sourceFile); err != nil || string(b) != tc.body {
+				t.Fatalf("来源文件发生变化：%v", err)
+			}
+			for path, mode := range map[string]os.FileMode{account.AuthDir: 0o700, dstFile: 0o600} {
+				info, err := os.Stat(path)
+				if err != nil || info.Mode().Perm() != mode {
+					t.Fatalf("副本权限与预期不符：%v", err)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(account.AuthDir, "unrelated")); !os.IsNotExist(err) {
+				t.Fatalf("无关文件不应进入新目录：%v", err)
+			}
+		})
+	}
+}
+
+func TestCopyLocalAccountDoesNotKeepFailedImport(t *testing.T) {
+	f := newFixture(t)
+	profile := t.TempDir()
+	f.k.check = func(a engine.Account) (bool, string) { return true, "" }
+	before, err := f.k.Accounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.k.CopyLocalAccount("agy", "缺少凭据", profile); err == nil || !strings.Contains(err.Error(), "使用本地目录") {
+		t.Fatalf("缺少文件的导入应给出恢复办法：%v", err)
+	}
+	after, err := f.k.Accounts()
+	if err != nil || len(after) != len(before) {
+		t.Fatalf("失败的复制不应留下新账号：%v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(f.home, "accounts"))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("失败的复制不应留下新目录：%v", err)
+	}
+}
+
 func TestImportIndependentAntigravityDirectoriesRoutesDistinctAccounts(t *testing.T) {
 	f := newFixture(t)
 	firstDir, secondDir := t.TempDir(), t.TempDir()

@@ -82,12 +82,10 @@ func (k *Kernel) AddAccount(in AccountInput) (*Account, error) {
 	return k.Account(in.ID)
 }
 
-// ImportLocalAccount links an existing native login. Checking the CLI happens
-// before writing anything; repeated imports of the same directory reuse the record.
-func (k *Kernel) ImportLocalAccount(kind, label, directory string) (*Account, error) {
+func (k *Kernel) checkedLocalAccount(kind, label, directory string) (engine.Account, error) {
 	ref, err := engine.ResolveLocalLogin(kind, strings.TrimSpace(directory))
 	if err != nil {
-		return nil, errf("INVALID", "%s", err.Error())
+		return engine.Account{}, errf("INVALID", "%s", err.Error())
 	}
 	account := engine.Account{Engine: kind, Kind: "subscription", AuthDir: ref, Label: strings.TrimSpace(label)}
 	if account.Label == "" {
@@ -98,23 +96,33 @@ func (k *Kernel) ImportLocalAccount(kind, label, directory string) (*Account, er
 		check = engine.CheckAccount
 	}
 	if ready, reason := check(account); !ready {
-		return nil, errf("NOT_READY", "%s", reason)
+		return engine.Account{}, errf("NOT_READY", "%s", reason)
+	}
+	return account, nil
+}
+
+// ImportLocalAccount links an existing native login. Repeated imports of the
+// same directory reuse the record.
+func (k *Kernel) ImportLocalAccount(kind, label, directory string) (*Account, error) {
+	account, err := k.checkedLocalAccount(kind, label, directory)
+	if err != nil {
+		return nil, err
 	}
 	err = k.write(func(t *tx) error {
 		// A folder already registered as a managed account keeps its existing record.
 		dir := account.LocalLoginDir()
 		if dir == "" {
-			dir = ref
+			dir = account.AuthDir
 		}
 		err := t.QueryRow(`SELECT id, label FROM accounts WHERE engine=? AND kind='subscription'
-			AND auth_dir IN (?,?) ORDER BY created_at,id LIMIT 1`, kind, ref, dir).Scan(&account.ID, &account.Label)
+			AND auth_dir IN (?,?) ORDER BY created_at,id LIMIT 1`, kind, account.AuthDir, dir).Scan(&account.ID, &account.Label)
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
 		if account.ID == "" {
 			account.ID = newID("acct_")
 			if _, err := t.Exec(`INSERT INTO accounts(id, engine, kind, label, auth_dir, created_at) VALUES(?,?,?,?,?,?)`,
-				account.ID, kind, account.Kind, account.Label, ref, t.now); err != nil {
+				account.ID, kind, account.Kind, account.Label, account.AuthDir, t.now); err != nil {
 				return err
 			}
 		}
@@ -123,6 +131,56 @@ func (k *Kernel) ImportLocalAccount(kind, label, directory string) (*Account, er
 	if err != nil {
 		return nil, err
 	}
+	return k.Account(account.ID)
+}
+
+// CopyLocalAccount checks and copies only the portable login into a new managed
+// account. Incomplete directories never become visible to the scheduler.
+func (k *Kernel) CopyLocalAccount(kind, label, directory string) (*Account, error) {
+	if kind == "agy" && strings.TrimSpace(directory) == "" {
+		return nil, errf("INVALID", "复制 Antigravity 登录时，请填写已登录的来源目录")
+	}
+	source, err := k.checkedLocalAccount(kind, label, directory)
+	if err != nil {
+		return nil, err
+	}
+	account := source
+	account.ID = newID("acct_")
+	account.AuthDir = filepath.Join(k.home, "accounts", account.ID)
+	if strings.TrimSpace(label) == "" {
+		account.Label = engine.LocalLoginName(kind) + " 登录副本"
+	}
+	if err := os.MkdirAll(filepath.Dir(account.AuthDir), 0o700); err != nil {
+		return nil, errf("IO", "无法创建 Weaver 账号目录")
+	}
+	if err := os.Mkdir(account.AuthDir, 0o700); err != nil {
+		return nil, errf("IO", "无法新建独立账号目录")
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			if err := os.RemoveAll(account.AuthDir); err != nil {
+				k.log.Error("failed to clean up incomplete account import", "id", account.ID, "err", err)
+			}
+		}
+	}()
+	if err := source.CopyLocalLogin(account.AuthDir); err != nil {
+		return nil, errf("NOT_READY", "%s", err.Error())
+	}
+	if ready, _ := engine.CheckAccount(account); !ready {
+		return nil, errf("NOT_READY", "新目录中的订阅登录无法使用，请检查来源账号，或选择「使用本地目录」")
+	}
+	err = k.write(func(t *tx) error {
+		if _, err := t.Exec(`INSERT INTO accounts(id, engine, kind, label, auth_dir, created_at) VALUES(?,?,?,?,?,?)`,
+			account.ID, account.Engine, account.Kind, account.Label, account.AuthDir, t.now); err != nil {
+			return err
+		}
+		return t.recordAccountCheck(account, true, "")
+	})
+	if err != nil {
+		return nil, err
+	}
+	committed = true
 	return k.Account(account.ID)
 }
 
