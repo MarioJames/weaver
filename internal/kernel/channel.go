@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -77,11 +78,17 @@ type ModelFetchInput struct {
 	Protocol string `json:"protocol,omitempty"`
 	BaseURL  string `json:"baseUrl,omitempty"`
 	APIKey   string `json:"apiKey,omitempty"`
+	// ForWorker returns identifiers as the chosen engine expects them. It is
+	// only used with a saved account, never the unsaved account editor.
+	ForWorker bool `json:"forWorker,omitempty"`
 }
 
 // FetchModels asks a channel's models endpoint for its list. It only reads;
 // nothing is stored.
 func (k *Kernel) FetchModels(in ModelFetchInput) ([]ModelInfo, error) {
+	if in.ForWorker && (in.ID == "" || in.Engine != "" || in.Provider != "" || in.Protocol != "" || in.BaseURL != "" || in.APIKey != "") {
+		return nil, errf("INVALID", "请选择一个已保存的账号")
+	}
 	var a engine.Account
 	if in.ID != "" {
 		var err error
@@ -107,14 +114,32 @@ func (k *Kernel) FetchModels(in ModelFetchInput) ([]ModelInfo, error) {
 	if a.Engine == "" {
 		return nil, errf("INVALID", "拉取模型需要账号或引擎")
 	}
+	if a.Kind == "subscription" && a.APIKey == "" && in.Engine == "" && in.Provider == "" && in.Protocol == "" && in.BaseURL == "" {
+		return subscriptionModelCatalog(a)
+	}
+	if a.Engine == "dsh" && in.ForWorker && a.Config != "" {
+		models, err := configuredDshModels(a.Config)
+		if err != nil || len(models) != 0 {
+			return models, err
+		}
+	}
+	protocol := modelsProtocol(a)
+	base := modelsBaseURL(a)
 	if a.Engine == "dsh" && engine.DSHNative(a) {
-		return nil, errf("INVALID", "DeepSeek 官方渠道的模型由 dsh 内置")
+		if !in.ForWorker {
+			return nil, errf("INVALID", "DeepSeek 官方渠道的模型由 dsh 内置")
+		}
+		// The built-in DSH transport uses DeepSeek's Messages endpoint.
+		// The catalog is exposed at the corresponding OpenAI-compatible root.
+		protocol = "openai-completions"
+		base = strings.TrimSuffix(strings.TrimSuffix(strings.TrimRight(base, "/"), "/anthropic/v1"), "/anthropic")
+		if base == "" {
+			base = "https://api.deepseek.com"
+		}
 	}
 	if a.APIKey == "" {
 		return nil, errf("INVALID", "拉取模型需要 API 密钥")
 	}
-	protocol := modelsProtocol(a)
-	base := modelsBaseURL(a)
 	if base == "" {
 		return nil, errf("INVALID", "拉取模型需要填写接口地址")
 	}
@@ -141,10 +166,25 @@ func (k *Kernel) FetchModels(in ModelFetchInput) ([]ModelInfo, error) {
 	}
 	status, body, err := apiGet(req, "模型")
 	if err != nil {
+		if in.ForWorker {
+			return nil, errf("INVALID", "无法连接模型服务，请检查接口地址或重试")
+		}
 		return nil, errf("INVALID", "拉取模型失败：%s", err.Error())
 	}
 	if status < 200 || status >= 300 {
-		return nil, errf("INVALID", "拉取模型失败：%s", upstreamMessage(status, body))
+		if in.ForWorker {
+			switch status {
+			case http.StatusUnauthorized, http.StatusForbidden:
+				return nil, errf("INVALID", "账号无法读取模型列表，请检查登录状态或密钥")
+			case http.StatusNotFound:
+				return nil, errf("INVALID", "找不到模型列表接口，请检查接口地址")
+			case http.StatusTooManyRequests:
+				return nil, errf("INVALID", "读取模型列表过于频繁，请稍后重试")
+			default:
+				return nil, errf("INVALID", "模型列表暂时无法读取（HTTP %d），请重试或手动输入", status)
+			}
+		}
+		return nil, errf("INVALID", "拉取模型失败：%s", strings.ReplaceAll(upstreamMessage(status, body), a.APIKey, "[已隐藏]"))
 	}
 	var payload struct {
 		Data []map[string]any `json:"data"`
@@ -169,6 +209,13 @@ func (k *Kernel) FetchModels(in ModelFetchInput) ([]ModelInfo, error) {
 		if name == "" {
 			name = id
 		}
+		if in.ForWorker && a.Engine == "opencode" {
+			provider := a.Provider
+			if provider == "" {
+				provider = a.ID
+			}
+			id = provider + "/" + id
+		}
 		out = append(out, ModelInfo{
 			ID:            id,
 			Name:          name,
@@ -179,7 +226,50 @@ func (k *Kernel) FetchModels(in ModelFetchInput) ([]ModelInfo, error) {
 	return out, nil
 }
 
+func subscriptionModelCatalog(a engine.Account) ([]ModelInfo, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	discover := engine.DiscoverSubscriptionModels
+	if a.Engine == "opencode" {
+		discover = engine.DiscoverOpenCodeModels
+	}
+	models, err := discover(ctx, a)
+	if ctx.Err() != nil {
+		return nil, errf("INVALID", "读取模型目录超时，请重试")
+	}
+	if err != nil {
+		return nil, errf("INVALID", "%s", err)
+	}
+	out := make([]ModelInfo, 0, len(models))
+	for _, m := range models {
+		out = append(out, ModelInfo{ID: m.ID, Name: m.Name})
+	}
+	return out, nil
+}
+
+func configuredDshModels(config string) ([]ModelInfo, error) {
+	var parsed struct {
+		Models []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal([]byte(config), &parsed); err != nil {
+		return nil, errf("INVALID", "无法读取账号配置中的模型")
+	}
+	out := make([]ModelInfo, 0, len(parsed.Models))
+	for _, m := range parsed.Models {
+		if m.ID != "" {
+			out = append(out, ModelInfo{ID: m.ID, Name: m.Name})
+		}
+	}
+	return out, nil
+}
+
 func modelsProtocol(a engine.Account) string {
+	if a.Protocol == "anthropic" {
+		return "anthropic-messages"
+	}
 	if a.Protocol != "" {
 		return a.Protocol
 	}
@@ -334,7 +424,18 @@ func accountBaseURL(a engine.Account) string {
 	return ""
 }
 
-var vendorHTTPClient = &http.Client{Timeout: 15 * time.Second}
+var vendorHTTPClient = &http.Client{
+	Timeout: 15 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		// A channel's API key belongs to its configured endpoint. Go's
+		// default redirect policy does not cover headers such as x-api-key.
+		origin := via[0].URL
+		if len(via) >= 10 || req.URL.Scheme != origin.Scheme || req.URL.Host != origin.Host {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	},
+}
 
 // apiGet performs one vendor request with the shared 15 second timeout.
 func apiGet(req *http.Request, what string) (int, []byte, error) {

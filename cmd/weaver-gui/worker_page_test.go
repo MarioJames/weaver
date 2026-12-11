@@ -19,6 +19,9 @@ type workerRPC struct {
 	calls       []map[string]any
 	configCalls []map[string]any
 	removeCalls []map[string]any
+	modelCalls  []map[string]any
+	modelLists  map[string][]map[string]string
+	modelErrors map[string]string
 	hold        <-chan struct{}
 	reject      bool
 }
@@ -44,7 +47,13 @@ func newWorkerRPC(t *testing.T) *workerRPC {
 		f.data.Workers = append(f.data.Workers, worker{ID: id, Engine: engines[i], Model: models[i], Effort: efforts[i], Intelligence: intelligence, Enabled: true, Available: true, Accounts: []string{f.data.Accounts[bindings[i]].ID}})
 	}
 	f.data.Workers[0].Stats = workerStats{Samples: 20, FirstAcceptanceRate: 0.85, MedianSeconds: 480}
-	w := &workerRPC{f: f}
+	w := &workerRPC{
+		f: f,
+		modelLists: map[string][]map[string]string{
+			"dsh_openai": {{"id": "gpt-6.1-terra", "name": "gpt-6.1-terra"}},
+		},
+		modelErrors: map[string]string{},
+	}
 	l, err := net.Listen("unix", rpc.SocketPath(f.home))
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +76,7 @@ func newWorkerRPC(t *testing.T) *workerRPC {
 				if json.NewDecoder(conn).Decode(&req) != nil {
 					return
 				}
-				if req.Method != "worker.set" && req.Method != "worker.remove" && req.Method != "account.config" && req.Method != "config.set" {
+				if req.Method != "worker.set" && req.Method != "worker.remove" && req.Method != "account.config" && req.Method != "account.models" && req.Method != "config.set" {
 					f.respond(conn, req)
 					return
 				}
@@ -99,6 +108,14 @@ func (w *workerRPC) respond(conn net.Conn, req rpc.Request) {
 		f.data.Settings[p["key"].(string)] = p["value"].(string)
 	case "account.config":
 		result = map[string]any{"provider": "openai", "config": map[string]any{"models": []any{map[string]any{"id": "gpt-6.1-terra", "reasoningEfforts": map[string]any{"xhigh": map[string]any{}, "max": map[string]any{}}}}}}
+	case "account.models":
+		w.modelCalls = append(w.modelCalls, p)
+		id, _ := p["id"].(string)
+		if message := w.modelErrors[id]; message != "" {
+			failure = &rpc.Error{Code: "UNAVAILABLE", Message: message}
+		} else {
+			result = w.modelLists[id]
+		}
 	case "worker.set":
 		w.calls = append(w.calls, p)
 		if w.reject {
@@ -262,6 +279,67 @@ func TestWorkerExternalRefresh(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("外部能力分变动未在 3 秒内反映")
+}
+
+func TestWorkerPicksModelsFromSelectedAccounts(t *testing.T) {
+	w, a, tt := workersTester(t)
+	w.f.mu.Lock()
+	w.modelLists["import_a2"] = []map[string]string{{"id": "opencode-go/muse-ember-1.1-free", "name": "Muse Ember 1.1"}}
+	w.modelLists["import_a3"] = []map[string]string{{"id": "test/custom-model", "name": "Custom Model"}}
+	w.f.mu.Unlock()
+	click(t, tt, "编辑 opencode_deepseek")
+	waitFor(t, tt, a, func() bool { return !a.busy["worker:models:import_a2"] })
+	if model, ok := tt.AccessByRole(ui.RoleComboBox, "模型"); !ok || model.Value != "deepseek-v4.1-flash" {
+		t.Fatalf("探测改变了原模型: %+v", model)
+	}
+	click(t, tt, "opencode im••@gmail.com / Default")
+	waitFor(t, tt, a, func() bool { return !a.busy["worker:models:import_a3"] })
+	if !tt.HasText("所选账号没有共同列出的模型，可手动输入。") {
+		t.Fatal(tt.Texts())
+	}
+	click(t, tt, "opencode no••@gmail.com")
+	click(t, tt, "模型")
+	tt.Key(0, ui.KeyDown)
+	if tt.HasText("Muse Ember 1.1 · opencode-go/muse-ember-1.1-free") {
+		t.Fatal("仍然展示了已取消选择的账号的模型")
+	}
+	click(t, tt, "Custom Model · test/custom-model")
+	click(t, tt, "保存")
+	waitFor(t, tt, a, func() bool { return a.snapshot.Workers[1].Model == "test/custom-model" && !a.busy["worker:save"] })
+	w.f.mu.Lock()
+	defer w.f.mu.Unlock()
+	if len(w.modelCalls) != 2 || w.modelCalls[0]["id"] != "import_a2" || w.modelCalls[1]["id"] != "import_a3" {
+		t.Fatalf("探测请求没有按账号发起: %v", w.modelCalls)
+	}
+	for _, call := range w.modelCalls {
+		if call["forWorker"] != true {
+			t.Fatalf("没有按候选模型探测: %v", call)
+		}
+	}
+}
+
+func TestWorkerCanEnterManualModelAfterProbeFailureAndRefresh(t *testing.T) {
+	w, a, tt := debatersTester(t, true)
+	w.f.mu.Lock()
+	w.modelErrors["import_a1"] = "模型目录暂时不可用"
+	w.f.mu.Unlock()
+	click(t, tt, "编辑甲方")
+	waitFor(t, tt, a, func() bool { return a.errors["worker:models:import_a1"] != "" })
+	if !tt.HasText("ChatGPT Pro 5x：模型目录暂时不可用") {
+		t.Fatal(tt.Texts())
+	}
+	edit(t, tt, "模型", "manual-id", false)
+	w.f.mu.Lock()
+	delete(w.modelErrors, "import_a1")
+	w.modelLists["import_a1"] = []map[string]string{{"id": "gpt-example", "name": "GPT Example"}}
+	w.f.mu.Unlock()
+	click(t, tt, "刷新模型")
+	waitFor(t, tt, a, func() bool { return !a.busy["worker:models:import_a1"] && a.errors["worker:models:import_a1"] == "" })
+	if got, ok := tt.AccessByRole(ui.RoleComboBox, "模型"); !ok || got.Value != "manual-id" {
+		t.Fatalf("刷新丢失手动输入: %+v", got)
+	}
+	click(t, tt, "保存")
+	waitFor(t, tt, a, func() bool { return a.snapshot.Workers[6].Model == "manual-id" && !a.busy["worker:save"] })
 }
 func TestWorkerScreenshots(t *testing.T) {
 	dir := os.Getenv("WEAVER_WORKER_SCREENSHOTS")

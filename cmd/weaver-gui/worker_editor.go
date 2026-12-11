@@ -36,6 +36,7 @@ type workerPageState struct {
 	accounts                                                       []string
 	configs                                                        map[string]workerConfig
 	configErrors                                                   map[string]string
+	modelCatalogs                                                  map[string]workerModelCatalog
 	err                                                            string
 }
 
@@ -165,6 +166,7 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 		return
 	}
 	s.loadConfigs(a)
+	s.loadModelCatalogs(a)
 	ui.Overlay(c, func() {
 		tk := theme.TokensOf(c)
 		back := ui.Row(c).Absolute().Left(0).Right(0).Top(0).Bottom(0).Justify(ui.End).Background(ui.RGBA(0, 0, 0, 0.3)).Modal()
@@ -217,6 +219,7 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 								s.model = ""
 								s.configs = map[string]workerConfig{}
 								s.configErrors = map[string]string{}
+								s.modelCatalogs = nil
 								s.effort = ""
 							}
 						})
@@ -236,6 +239,7 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 											s.accounts = slices.DeleteFunc(s.accounts, func(id string) bool { return id == acc.ID })
 										}
 										s.loadConfigs(a)
+										s.loadModelCatalogs(a)
 									}
 								}
 								if !found {
@@ -257,17 +261,8 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 								s.effort = efforts[0]
 							}
 						}
+						s.modelPicker(a, c, models)
 						if s.engine == "dsh" {
-							formRow(c, "模型", func(label ui.Element) {
-								options := make([]field.SelectOption, 0, len(models)+1)
-								if s.model != "" && !slices.Contains(models, s.model) {
-									options = append(options, field.SelectOption{Value: s.model, Label: s.model})
-								}
-								for _, m := range models {
-									options = append(options, field.SelectOption{Value: m, Label: m})
-								}
-								field.Select(c, &s.model, field.SelectProps{Size: theme.Small, Options: options, Placeholder: "选择模型"}).Label("模型").LabelledBy(label)
-							})
 							formRow(c, "强度", func(label ui.Element) {
 								if constrained {
 									field.Select(c, &s.effort, field.SelectProps{Size: theme.Small, Options: stringOptions(efforts)}).Label("强度").LabelledBy(label)
@@ -275,9 +270,7 @@ func (s *workerPageState) drawer(a *app, c *ui.Context) {
 									field.Input(c, &s.effort, field.InputProps{Size: theme.Small}).Label("强度").LabelledBy(label)
 								}
 							})
-							formHelp(c, "模型清单来自选中的 dsh 渠道。")
 						} else {
-							workerInput(c, "模型", &s.model, false)
 							workerInput(c, "强度", &s.effort, false)
 						}
 						if !s.debater {

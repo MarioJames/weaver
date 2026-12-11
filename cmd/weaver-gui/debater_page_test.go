@@ -88,7 +88,11 @@ func TestDebaterEditAndFailure(t *testing.T) {
 	w.reject = false
 	w.f.mu.Unlock()
 	for label, want := range map[string]string{"模型": "new-model", "强度": "high"} {
-		if got, ok := tt.AccessByRole(ui.RoleTextField, label); !ok || got.Value != want {
+		role := ui.RoleTextField
+		if label == "模型" {
+			role = ui.RoleComboBox
+		}
+		if got, ok := tt.AccessByRole(role, label); !ok || got.Value != want {
 			t.Fatalf("lost %s: %+v", label, got)
 		}
 	}
@@ -222,7 +226,7 @@ func TestDebaterEngineAndAccountModelRules(t *testing.T) {
 	}
 	click(t, tt, "codex")
 	click(t, tt, "dsh")
-	if model, ok := tt.AccessByRole(ui.RolePopUpButton, "模型"); !ok || model.Value != "" {
+	if model, ok := tt.AccessByRole(ui.RoleComboBox, "模型"); !ok || model.Value != "" {
 		t.Fatalf("old model retained: %+v", model)
 	}
 	click(t, tt, "保存")
@@ -236,8 +240,13 @@ func TestDebaterEngineAndAccountModelRules(t *testing.T) {
 		t.Fatal("engine change submitted without selecting model and accounts")
 	}
 	click(t, tt, "OpenAI API（dsh）")
-	waitFor(t, tt, a, func() bool { return !a.busy["worker:config:dsh_openai"] })
-	click(t, tt, "选择模型")
+	waitFor(t, tt, a, func() bool { return !a.busy["worker:config:dsh_openai"] && !a.busy["worker:models:dsh_openai"] })
+	picker, ok := tt.AccessByRole(ui.RoleComboBox, "模型")
+	if !ok {
+		t.Fatal("找不到模型输入框")
+	}
+	tt.ClickAt(picker.Bounds.X+picker.Bounds.W/2, picker.Bounds.Y+picker.Bounds.H/2)
+	tt.Advance(time.Second)
 	click(t, tt, "gpt-6.1-terra")
 	// The old codex account must not survive the engine change.
 	click(t, tt, "xhigh")

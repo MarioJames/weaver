@@ -222,3 +222,100 @@ func TestDshModelOutsideTheConfigIsNotChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWorkerCatalogUsesTheOpenCodeRuntimeIdentifier(t *testing.T) {
+	k := nowKernel(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer fixture-key" {
+			t.Errorf("unexpected model catalog request: %s %s", r.Method, r.URL)
+		}
+		io.WriteString(w, `{"data":[{"id":"lab/qwen","name":"Qwen local"}]}`)
+	}))
+	defer server.Close()
+	for _, input := range []AccountInput{
+		{ID: "local-qwen", Engine: "opencode", Kind: "api", APIKey: "fixture-key", Provider: "lab", BaseURL: server.URL + "/v1"},
+		{ID: "local-default", Engine: "opencode", Kind: "api", APIKey: "fixture-key", BaseURL: server.URL + "/v1"},
+	} {
+		if _, err := k.AddAccount(input); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := k.FetchModels(ModelFetchInput{ID: input.ID})
+		if err != nil || len(raw) != 1 || raw[0].ID != "lab/qwen" {
+			t.Fatalf("raw models = %+v, err = %v", raw, err)
+		}
+		worker, err := k.FetchModels(ModelFetchInput{ID: input.ID, ForWorker: true})
+		prefix := input.Provider
+		if prefix == "" {
+			prefix = input.ID
+		}
+		if err != nil || len(worker) != 1 || worker[0].ID != prefix+"/lab/qwen" || worker[0].Name != "Qwen local" {
+			t.Fatalf("worker models = %+v, err = %v", worker, err)
+		}
+	}
+}
+
+func TestWorkerCatalogUsesConfiguredDSHModelsAndDeepSeekCatalog(t *testing.T) {
+	k := nowKernel(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/models" || r.Header.Get("Authorization") != "Bearer fixture-key" {
+			t.Errorf("unexpected DeepSeek catalog request: %s %s", r.Method, r.URL)
+		}
+		io.WriteString(w, `{"data":[{"id":"deepseek-flash","name":"DeepSeek Flash"}]}`)
+	}))
+	defer server.Close()
+	for _, c := range []struct {
+		in   AccountInput
+		want string
+	}{
+		{in: AccountInput{ID: "ds-catalog", Engine: "dsh", Kind: "api", Provider: "deepseek-official", APIKey: "fixture-key", BaseURL: server.URL + "/anthropic"}, want: "deepseek-flash"},
+		{in: AccountInput{ID: "ds-configured", Engine: "dsh", Kind: "api", Provider: "anthropic", APIKey: "fixture-key", BaseURL: server.URL + "/unreachable", Config: `{"models":[{"id":"claude-custom"}]}`}, want: "claude-custom"},
+	} {
+		if _, err := k.AddAccount(c.in); err != nil {
+			t.Fatal(err)
+		}
+		models, err := k.FetchModels(ModelFetchInput{ID: c.in.ID, ForWorker: true})
+		if err != nil || len(models) != 1 || models[0].ID != c.want {
+			t.Fatalf("account %s models = %+v, err = %v", c.in.ID, models, err)
+		}
+	}
+}
+
+func TestModelCatalogKeepsCredentialsOnTheConfiguredOrigin(t *testing.T) {
+	k := nowKernel(t)
+	otherOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("model request followed a cross-origin redirect")
+	}))
+	defer otherOrigin.Close()
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("x-api-key"); got != "fixture-key" {
+			t.Errorf("expected the configured key on the original endpoint")
+		}
+		http.Redirect(w, r, otherOrigin.URL+"/models", http.StatusFound)
+	}))
+	defer endpoint.Close()
+	if _, err := k.AddAccount(AccountInput{ID: "model-redirect", Engine: "claude", Kind: "api",
+		APIKey: "fixture-key", BaseURL: endpoint.URL}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.FetchModels(ModelFetchInput{ID: "model-redirect", ForWorker: true}); err == nil {
+		t.Fatal("the redirected catalog was accepted")
+	}
+}
+
+func TestWorkerCatalogExplainsHTTPFailureWithoutDisplayingThePage(t *testing.T) {
+	k := nowKernel(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		io.WriteString(w, "<!doctype html><p>fixture provider error page</p>")
+	}))
+	defer server.Close()
+	if _, err := k.AddAccount(AccountInput{ID: "model-unavailable", Engine: "opencode", Kind: "api",
+		APIKey: "fixture-key", BaseURL: server.URL}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := k.FetchModels(ModelFetchInput{ID: "model-unavailable", ForWorker: true})
+	if err == nil || !strings.Contains(err.Error(), "请重试或手动输入") || strings.Contains(err.Error(), "<") {
+		t.Fatalf("unexpected catalog error: %v", err)
+	}
+}
