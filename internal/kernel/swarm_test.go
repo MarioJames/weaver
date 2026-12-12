@@ -9,9 +9,9 @@ import (
 
 // Every candidate rated at or above the requirement competes on one
 // weighted score — first-attempt acceptance and quota over median duration,
-// divided by current load — however the ratings compare. Within a dispatch
-// batch the running counts rise with each pick, so concurrent packages
-// spread in proportion to the scores.
+// discounted by running load — however the ratings compare. Picks take
+// weighted round-robin turns on the scores, so packages spread in
+// proportion to them.
 func TestRoutingWeightedAcrossTiers(t *testing.T) {
 	mid := func() *routeWorker { return candidate("mid", 6, 5, 1200, 1) }
 	strong := func() *routeWorker { return candidate("strong", 8.5, 10, 60, 1) }
@@ -46,15 +46,57 @@ func TestRoutingWeightedAcrossTiers(t *testing.T) {
 		t.Fatalf("overflow past an unavailable candidate: %v", w)
 	}
 
-	// Scores in a 3:1 ratio split a concurrent batch 3:1, across tiers.
-	rt = &routing{Workers: []*routeWorker{candidate("slow", 6, 8, 900, 1), candidate("fast", 7.5, 8, 300, 1)}}
+	// Measured scores in a 3:1 ratio across tiers, proximity-discounted to
+	// 2.25:1 (slow is 0.5 above the requirement, fast is 1.0), split a
+	// simultaneous batch 5:3: the load discount (running+1) presses the
+	// score of candidates already picked in the batch, favouring the
+	// emptier one.
+	rt = &routing{Workers: []*routeWorker{candidate("slow", 6.5, 8, 900, 1), candidate("fast", 7, 8, 300, 1)}}
 	counts := map[string]int{}
 	for i := 0; i < 8; i++ {
 		w, _, _ := rt.pick("", "", 6)
 		counts[w.ID]++
 	}
-	if counts["fast"] != 6 || counts["slow"] != 2 {
+	if counts["fast"] != 5 || counts["slow"] != 3 {
 		t.Fatalf("weighted spread across tiers: %v", counts)
+	}
+}
+
+// Rating proximity is part of the score: with identical measured stats the
+// candidate rated just above the requirement takes the larger share.
+func TestRoutingProximityBonus(t *testing.T) {
+	rt := &routing{Workers: []*routeWorker{candidate("far", 8.5, 8, 600, 1), candidate("near", 7, 8, 600, 1)}}
+	counts := map[string]int{}
+	for i := 0; i < 4; i++ {
+		for _, w := range rt.Workers {
+			w.Running = 0
+		}
+		w, _, _ := rt.pick("", "", 7)
+		counts[w.ID]++
+	}
+	if counts["near"] != 3 || counts["far"] != 1 {
+		t.Fatalf("proximity share = %v, want near 3, far 1", counts)
+	}
+}
+
+// Sequential dispatches that arrive with nothing running still split by
+// score ratio: the round-robin credits persist across picks, so the weaker
+// candidate keeps receiving its share instead of the stronger one taking
+// every idle package until it happens to be loaded. Measured scores are
+// 2.75:1 for ember, proximity (deepseek exactly at the requirement, ember
+// half a step above) brings the effective ratio to 1.83:1.
+func TestRoutingWeightedSequentialShare(t *testing.T) {
+	rt := &routing{Workers: []*routeWorker{candidate("deepseek", 7, 8, 1100, 1), candidate("ember", 7.5, 8, 400, 1)}}
+	counts := map[string]int{}
+	for i := 0; i < 15; i++ {
+		for _, w := range rt.Workers {
+			w.Running = 0 // previous package finished before this dispatch
+		}
+		w, _, _ := rt.pick("", "", 7)
+		counts[w.ID]++
+	}
+	if counts["ember"] != 10 || counts["deepseek"] != 5 {
+		t.Fatalf("sequential share at a 1.83:1 effective ratio = %v, want ember 10, deepseek 5", counts)
 	}
 }
 

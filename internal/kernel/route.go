@@ -30,7 +30,11 @@ type routeAccount struct {
 	Snapshot *quota.Snapshot
 }
 
-// routing mutates counters so a batch spreads within one dispatch.
+// routing mutates counters so a batch spreads within one dispatch. credits
+// is the smooth weighted round-robin state shared across dispatches through
+// the kernel, so the long-run split follows the score ratio even when each
+// dispatch arrives with nothing running. probe picks (availability checks
+// that launch nothing) read the best score without recording a turn.
 type routing struct {
 	Now         time.Time
 	Workers     []*routeWorker
@@ -38,6 +42,8 @@ type routing struct {
 	Cap         int
 	Stats       *statSample
 	WorkerStats map[string]*statBuckets
+	credits     map[string]float64
+	probe       bool
 }
 
 func (r *routing) pick(pinWorker, pinEngine string, requirement float64) (*routeWorker, *routeAccount, string) {
@@ -115,17 +121,49 @@ func (r *routing) pick(pinWorker, pinEngine string, requirement float64) (*route
 			continue
 		}
 		stats := w.Stats.performance(requirement, r.Stats)
-		score := stats.FirstAcceptanceRate * accountQuota / (math.Max(stats.MedianSeconds, 0.001) * float64(w.Running+1))
+		// Effective score at this pick: measured quality (acceptance and
+		// quota over median duration) discounted by current load, so a
+		// candidate with less running gets a proportional bonus and can
+		// overtake a slightly better-scoring busy one; and weighted by
+		// rating proximity, 1/(1+rating-requirement), so a candidate rated
+		// just above the requirement outscores an equally measured one
+		// rated far above it.
+		proximity := 1.0
+		if pinWorker == "" {
+			proximity = 1 / (1 + math.Max(0, w.Intelligence-requirement))
+		}
+		score := proximity * stats.FirstAcceptanceRate * accountQuota / (math.Max(stats.MedianSeconds, 0.001) * float64(w.Running+1))
 		choices = append(choices, choice{w, account, stats, score, accountQuota})
 	}
 	// One weighted score decides among everyone who qualifies — rating is
-	// only the admission bar. The score folds first-attempt acceptance and
-	// remaining quota over median duration, divided by running+1, so picks
-	// in one dispatch stretch concurrent work in proportion to the scores.
+	// only the admission bar. Picks take smooth weighted round-robin turns
+	// on the effective score: every qualifying candidate banks its score,
+	// the richest credit wins and pays back the round's total. The credits
+	// persist across dispatches, so sequential packages still split in
+	// proportion to the measured scores when nothing is running (the
+	// load discount is equal then), while concurrent packages also favour
+	// whoever currently has less running.
 	var best choice
-	for _, c := range choices {
-		if best.w == nil || c.score > best.score {
-			best = c
+	if pinWorker != "" || r.probe {
+		for _, c := range choices {
+			if best.w == nil || c.score > best.score {
+				best = c
+			}
+		}
+	} else {
+		if r.credits == nil {
+			r.credits = map[string]float64{}
+		}
+		var total float64
+		for _, c := range choices {
+			total += c.score
+			r.credits[c.w.ID] += c.score
+			if best.w == nil || r.credits[c.w.ID] > r.credits[best.w.ID] {
+				best = c
+			}
+		}
+		if best.w != nil {
+			r.credits[best.w.ID] -= total
 		}
 	}
 	if best.w == nil {
@@ -136,9 +174,9 @@ func (r *routing) pick(pinWorker, pinEngine string, requirement float64) (*route
 	}
 	note := fmt.Sprintf("包指定了候选 %s", best.w.ID)
 	if pinWorker == "" {
-		note = fmt.Sprintf("需求 %g → %s（能力 %g，加权得分最高）：首次采纳 %.0f%%（%d 次）、中位耗时 %.0f 分、额度系数 %.2f", requirement, best.w.ID, best.w.Intelligence, best.stats.FirstAcceptanceRate*100, best.stats.Samples, best.stats.MedianSeconds/60, best.quota)
+		note = fmt.Sprintf("需求 %g → %s（能力 %g，加权轮询）：首次采纳 %.0f%%（%d 次）、中位耗时 %.0f 分、额度系数 %.2f", requirement, best.w.ID, best.w.Intelligence, best.stats.FirstAcceptanceRate*100, best.stats.Samples, best.stats.MedianSeconds/60, best.quota)
 		if others := len(choices) - 1; others > 0 {
-			note += fmt.Sprintf("；另有 %d 个候选得分较低", others)
+			note += fmt.Sprintf("；另有 %d 个候选参与轮询", others)
 		}
 	}
 	if runes := []rune(note); len(runes) > 200 {

@@ -71,6 +71,10 @@ type Kernel struct {
 	waiters map[string]int
 	pushing map[string]bool
 
+	// routeCredits is the weighted round-robin state across dispatches;
+	// every mutation runs under mu.
+	routeCredits map[string]float64
+
 	actMu    sync.Mutex
 	activity map[string]*activity
 
@@ -93,7 +97,8 @@ func New(o Options) *Kernel {
 	k := &Kernel{
 		timelineWait: o.TimelineWait, quotaClient: o.QuotaClient, db: o.DB, home: o.Home, eng: o.Engines, push: o.Push, check: o.Check, log: o.Log, now: o.Now,
 		subs: map[string]map[chan struct{}]struct{}{}, waiters: map[string]int{}, pushing: map[string]bool{},
-		activity: map[string]*activity{}, timerKick: make(chan struct{}, 1), stop: make(chan struct{}),
+		routeCredits: map[string]float64{},
+		activity:     map[string]*activity{}, timerKick: make(chan struct{}, 1), stop: make(chan struct{}),
 	}
 	if k.now == nil {
 		k.now = time.Now

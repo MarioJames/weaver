@@ -22,7 +22,10 @@ func (t *tx) setting(key, fallback string) string {
 
 // loadRouting snapshots the candidates and their live load.
 func (t *tx) loadRouting() (*routing, error) {
-	rt := &routing{Cap: defaultMaxParallel, Now: time.UnixMilli(t.now)}
+	if t.k.routeCredits == nil {
+		t.k.routeCredits = map[string]float64{}
+	}
+	rt := &routing{Cap: defaultMaxParallel, Now: time.UnixMilli(t.now), credits: t.k.routeCredits}
 	if n, err := strconv.Atoi(t.setting("max_parallel", "")); err == nil && n >= 0 {
 		rt.Cap = n
 	}
