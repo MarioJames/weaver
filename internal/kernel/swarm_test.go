@@ -7,44 +7,54 @@ import (
 	"github.com/MarioJames/weaver/internal/engine"
 )
 
-// A package goes to the lowest-rated candidates that qualify, however good
-// the stronger ones look: those are kept for the packages that need them.
-func TestRoutingPrefersLowestSufficientTier(t *testing.T) {
+// Every candidate rated at or above the requirement competes on one
+// weighted score — first-attempt acceptance and quota over median duration,
+// divided by current load — however the ratings compare. Within a dispatch
+// batch the running counts rise with each pick, so concurrent packages
+// spread in proportion to the scores.
+func TestRoutingWeightedAcrossTiers(t *testing.T) {
 	mid := func() *routeWorker { return candidate("mid", 6, 5, 1200, 1) }
 	strong := func() *routeWorker { return candidate("strong", 8.5, 10, 60, 1) }
 
 	rt := &routing{Workers: []*routeWorker{strong(), mid()}}
 	w, _, note := rt.pick("", "", 6)
-	if w == nil || w.ID != "mid" || !strings.Contains(note, "最低档") {
-		t.Fatalf("level 6 should stay in the middle tier: %v %s", w, note)
+	if w == nil || w.ID != "strong" || !strings.Contains(note, "加权") {
+		t.Fatalf("level 6 should go to the higher-scored stronger candidate: %v %s", w, note)
 	}
+	// A candidate rated below the requirement never qualifies, however
+	// good its measured score is.
 	if w, _, _ := rt.pick("", "", 6.5); w == nil || w.ID != "strong" {
 		t.Fatalf("level 6.5 needs the stronger candidate: %v", w)
 	}
+	rt = &routing{Workers: []*routeWorker{candidate("fastlow", 7, 10, 60, 1), candidate("slowhigh", 7.5, 2, 900, 1)}}
+	if w, _, _ := rt.pick("", "", 7.5); w == nil || w.ID != "slowhigh" {
+		t.Fatalf("level 7.5 must exclude the faster under-rated candidate: %v", w)
+	}
 
-	// A full or unavailable lower tier overflows upwards instead of queueing.
-	full := mid()
+	// A full or unavailable candidate overflows to the next score instead of
+	// queueing.
+	full := strong()
 	full.MaxParallel, full.Running = 2, 2
-	rt = &routing{Workers: []*routeWorker{strong(), full}}
-	if w, _, note := rt.pick("", "", 6); w == nil || w.ID != "strong" || !strings.Contains(note, "更低档已满或不可用") {
-		t.Fatalf("overflow past a full tier: %v %s", w, note)
+	rt = &routing{Workers: []*routeWorker{full, mid()}}
+	if w, _, _ := rt.pick("", "", 6); w == nil || w.ID != "mid" {
+		t.Fatalf("overflow past a full candidate: %v", w)
 	}
-	down := mid()
+	down := strong()
 	down.Accounts[0].Ready, down.Accounts[0].Reason = false, "账号未就绪"
-	rt = &routing{Workers: []*routeWorker{strong(), down}}
-	if w, _, _ := rt.pick("", "", 6); w == nil || w.ID != "strong" {
-		t.Fatalf("overflow past an unavailable tier: %v", w)
+	rt = &routing{Workers: []*routeWorker{down, mid()}}
+	if w, _, _ := rt.pick("", "", 6); w == nil || w.ID != "mid" {
+		t.Fatalf("overflow past an unavailable candidate: %v", w)
 	}
 
-	// Inside one tier the measured score still decides, and load spreads.
-	rt = &routing{Workers: []*routeWorker{strong(), candidate("slow", 6, 8, 900, 1), candidate("fast", 6, 8, 300, 1)}}
+	// Scores in a 3:1 ratio split a concurrent batch 3:1, across tiers.
+	rt = &routing{Workers: []*routeWorker{candidate("slow", 6, 8, 900, 1), candidate("fast", 7.5, 8, 300, 1)}}
 	counts := map[string]int{}
 	for i := 0; i < 8; i++ {
 		w, _, _ := rt.pick("", "", 6)
 		counts[w.ID]++
 	}
-	if counts["strong"] != 0 || counts["fast"] != 6 || counts["slow"] != 2 {
-		t.Fatalf("same-tier spread: %v", counts)
+	if counts["fast"] != 6 || counts["slow"] != 2 {
+		t.Fatalf("weighted spread across tiers: %v", counts)
 	}
 }
 

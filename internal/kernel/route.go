@@ -44,18 +44,20 @@ func (r *routing) pick(pinWorker, pinEngine string, requirement float64) (*route
 	if r.Cap > 0 && r.Active >= r.Cap {
 		return nil, nil, fmt.Sprintf("已达到并行上限 %d，等待在跑的包结束", r.Cap)
 	}
-	var best *routeWorker
-	var bestAccount *routeAccount
-	var bestStats PerformanceStats
-	var bestScore, bestQuota float64
+	type choice struct {
+		w       *routeWorker
+		account *routeAccount
+		stats   PerformanceStats
+		score   float64
+		quota   float64
+	}
+	var choices []choice
 	now := r.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
 	var reasons []string
-	// eligible are the tiers that could take the package now; passed are the
-	// qualified ones that are full or unavailable.
-	var eligible, passed []float64
+	// choices are the candidates that could take the package now.
 	for _, w := range r.Workers {
 		if pinWorker != "" {
 			if w.ID != pinWorker {
@@ -80,7 +82,6 @@ func (r *routing) pick(pinWorker, pinEngine string, requirement float64) (*route
 		}
 		if w.MaxParallel > 0 && w.Running >= w.MaxParallel {
 			reasons = append(reasons, fmt.Sprintf("%s 已达到并行上限 %d", w.ID, w.MaxParallel))
-			passed = append(passed, w.Intelligence)
 			continue
 		}
 		var account *routeAccount
@@ -111,57 +112,42 @@ func (r *routing) pick(pinWorker, pinEngine string, requirement float64) (*route
 				why = strings.Join(accountReasons, "、")
 			}
 			reasons = append(reasons, w.ID+"："+why)
-			passed = append(passed, w.Intelligence)
 			continue
 		}
-		eligible = append(eligible, w.Intelligence)
 		stats := w.Stats.performance(requirement, r.Stats)
 		score := stats.FirstAcceptanceRate * accountQuota / (math.Max(stats.MedianSeconds, 0.001) * float64(w.Running+1))
-		// The lowest tier that qualifies takes the package, so the strong
-		// candidates stay free for the packages only they can do. The measured
-		// score decides inside a tier.
-		if best == nil || w.Intelligence < best.Intelligence || (w.Intelligence == best.Intelligence && score > bestScore) {
-			best, bestAccount, bestStats, bestScore, bestQuota = w, account, stats, score, accountQuota
+		choices = append(choices, choice{w, account, stats, score, accountQuota})
+	}
+	// One weighted score decides among everyone who qualifies — rating is
+	// only the admission bar. The score folds first-attempt acceptance and
+	// remaining quota over median duration, divided by running+1, so picks
+	// in one dispatch stretch concurrent work in proportion to the scores.
+	var best choice
+	for _, c := range choices {
+		if best.w == nil || c.score > best.score {
+			best = c
 		}
 	}
-	if best == nil {
+	if best.w == nil {
 		if pinWorker != "" {
 			return nil, nil, fmt.Sprintf("候选 %s 不存在、已停用或不可用（%s）", pinWorker, strings.Join(reasons, "；"))
 		}
 		return nil, nil, fmt.Sprintf("没有 intelligence ≥ %g 的可用候选（%s）", requirement, strings.Join(reasons, "；"))
 	}
-	note := fmt.Sprintf("包指定了候选 %s", best.ID)
+	note := fmt.Sprintf("包指定了候选 %s", best.w.ID)
 	if pinWorker == "" {
-		tier := "够格的最低档"
-		for _, level := range passed {
-			if level < best.Intelligence {
-				tier = "更低档已满或不可用"
-				break
-			}
-		}
-		note = fmt.Sprintf("需求 %g → %s（能力 %g，"+tier+"）：首次采纳 %.0f%%（%d 次）、中位耗时 %.0f 分、额度系数 %.2f", requirement, best.ID, best.Intelligence, bestStats.FirstAcceptanceRate*100, bestStats.Samples, bestStats.MedianSeconds/60, bestQuota)
-		peers, higher := -1, 0
-		for _, level := range eligible {
-			if level == best.Intelligence {
-				peers++
-			} else {
-				higher++
-			}
-		}
-		if peers > 0 {
-			note += fmt.Sprintf("；同档另有 %d 个候选得分较低", peers)
-		}
-		if higher > 0 {
-			note += fmt.Sprintf("；%d 个更高档候选留给更难的包", higher)
+		note = fmt.Sprintf("需求 %g → %s（能力 %g，加权得分最高）：首次采纳 %.0f%%（%d 次）、中位耗时 %.0f 分、额度系数 %.2f", requirement, best.w.ID, best.w.Intelligence, best.stats.FirstAcceptanceRate*100, best.stats.Samples, best.stats.MedianSeconds/60, best.quota)
+		if others := len(choices) - 1; others > 0 {
+			note += fmt.Sprintf("；另有 %d 个候选得分较低", others)
 		}
 	}
 	if runes := []rune(note); len(runes) > 200 {
 		note = string(runes[:199]) + "…"
 	}
-	best.Running++
-	bestAccount.Running++
+	best.w.Running++
+	best.account.Running++
 	r.Active++
-	return best, bestAccount, note
+	return best.w, best.account, note
 }
 
 // rated reports whether an enabled candidate is rated for a level, whatever its load.
