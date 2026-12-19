@@ -71,7 +71,7 @@ const usage = `weaver：需求开发的调度引擎。主任务拆成工作包�
                          [--model <模型> (--price-input|--price-output|--price-cache-read|--price-cache-write <美元/百万令牌> | --clear-prices)]
                                             用量按每次运行回报的令牌和费用累计，单价按模型设置，一次替换该模型的四项；
                                             不带参数时显示本月用量和估算剩余
-  weaver account import-local --engine claude|codex|agy [--label <名称>] [--directory <Antigravity 来源目录>] [--copy]
+  weaver account import-local --engine claude|codex|agy [--label <名称>] [--directory <来源目录>] [--copy]
   weaver account import-legacy [--from <旧库路径>] [--owner claude_owner]
   weaver worker list | remove <候选>
   weaver worker set <候选> [--engine <引擎>] [--model <模型>] [--effort <强度>] [--intelligence <能力分>] [--max-parallel <数量>] [--enabled true|false] [--accounts <账号,账号>]

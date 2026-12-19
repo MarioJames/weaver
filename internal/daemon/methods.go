@@ -339,6 +339,11 @@ var methods = map[string]handler{
 		}
 		return map[string]any{"argv": argv, "env": env, "authDir": a.AuthDir}, nil
 	}),
+	"account.local-sources": simple(func(s *Server, p struct {
+		Engine string `json:"engine"`
+	}) (any, error) {
+		return engine.DiscoverLocalLoginSources(p.Engine), nil
+	}),
 	"account.import-local": simple(func(s *Server, p struct {
 		Engine    string `json:"engine"`
 		Label     string `json:"label"`

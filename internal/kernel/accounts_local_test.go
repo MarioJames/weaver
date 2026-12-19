@@ -181,3 +181,47 @@ func TestImportIndependentAntigravityDirectoriesRoutesDistinctAccounts(t *testin
 		t.Fatalf("调度必须使用各自的目录：%+v", seen)
 	}
 }
+
+func TestImportAndCopyLocalClaudeFromIsolatedDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	defaultDir := filepath.Join(home, ".claude")
+	ccDir := filepath.Join(home, ".cc-switch", "claude-accounts", "slot1", "config")
+	for _, dir := range []string{defaultDir, ccDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(ccDir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"cc-token"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	f := newFixture(t)
+	f.k.check = func(a engine.Account) (bool, string) { return true, "" }
+
+	defA, err := f.k.ImportLocalAccount("claude", "默认", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defB, err := f.k.ImportLocalAccount("claude", "默认路径", defaultDir)
+	if err != nil || defB.ID != defA.ID {
+		t.Fatalf("传入默认目录应复用默认本地账号：%+v / %+v / %v", defA, defB, err)
+	}
+	ccAcc, err := f.k.ImportLocalAccount("claude", "CC Switch 账号", ccDir)
+	if err != nil || ccAcc.ID == defA.ID || ccAcc.AuthDir != ccDir {
+		t.Fatalf("隔离目录应注册独立本地账号：%+v / %v", ccAcc, err)
+	}
+
+	copied, err := f.k.CopyLocalAccount("claude", "CC 副本", ccDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if copied.LocalLogin || !copied.Ready {
+		t.Fatalf("复制隔离目录应创建独立托管账号：%+v", copied)
+	}
+	got, err := os.ReadFile(filepath.Join(copied.AuthDir, ".credentials.json"))
+	if err != nil || !strings.Contains(string(got), "cc-token") {
+		t.Fatalf("复制凭据不符：got=%q err=%v", string(got), err)
+	}
+}

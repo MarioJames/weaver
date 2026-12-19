@@ -68,7 +68,7 @@ func (a *app) accountsPage(c *ui.Context) {
 			a.checkAllAccounts(checkKey)
 		}
 		if button("导入本地账号", action.Default).Clicked() {
-			st.form = &accountForm{Mode: "import", Engine: "claude", Kind: "subscription", LoginSource: "existing"}
+			a.openImportLocal()
 		}
 		if button("接入账号", action.Primary).Clicked() {
 			st.form = newAccountForm()

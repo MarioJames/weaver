@@ -74,3 +74,87 @@ printf '%s\n' "$TEST_CODEX_STATUS"
 		t.Fatalf("API 登录应被拒绝且不返回原始内容：%t / %s", ready, why)
 	}
 }
+
+func TestDiscoverLocalLoginSourcesIncludesDefaultAndCCSwitch(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+
+	ccClaudeDir := filepath.Join(home, ".cc-switch", "claude-accounts", "40a6179419464bc1838c176e95487b73", "config")
+	if err := os.MkdirAll(ccClaudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta := `{"version":1,"accounts":{"acc1:org1":{"localId":"40a6179419464bc1838c176e95487b73","email":"dev@example.com","plan":"max"}}}`
+	if err := os.WriteFile(filepath.Join(home, ".cc-switch", "claude_accounts.json"), []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	claudeSources := DiscoverLocalLoginSources("claude")
+	if len(claudeSources) != 2 {
+		t.Fatalf("expected 2 claude sources, got %+v", claudeSources)
+	}
+	if claudeSources[0].Origin != "default" || claudeSources[0].Path != filepath.Join(home, ".claude") {
+		t.Fatalf("unexpected default claude source: %+v", claudeSources[0])
+	}
+	if claudeSources[1].Origin != "cc-switch" || claudeSources[1].Path != ccClaudeDir || !strings.Contains(claudeSources[1].Label, "dev@example.com") {
+		t.Fatalf("unexpected cc-switch claude source: %+v", claudeSources[1])
+	}
+
+	codexSources := DiscoverLocalLoginSources("codex")
+	if len(codexSources) != 1 || codexSources[0].Origin != "default" || codexSources[0].Path != filepath.Join(home, ".codex") {
+		t.Fatalf("unexpected codex sources: %+v", codexSources)
+	}
+	agySources := DiscoverLocalLoginSources("agy")
+	if len(agySources) != 1 || agySources[0].Origin != "default" || agySources[0].Path != filepath.Join(home, ".gemini", "antigravity-cli") {
+		t.Fatalf("unexpected agy sources: %+v", agySources)
+	}
+}
+
+func TestResolveLocalLoginSupportsAllEnginesAndDefaultNormalization(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CODEX_HOME", "")
+
+	defaultClaude := filepath.Join(home, ".claude")
+	customClaude := filepath.Join(home, ".cc-switch", "claude-accounts", "abc", "config")
+	defaultCodex := filepath.Join(home, ".codex")
+	customCodex := filepath.Join(home, "custom-codex")
+	defaultAgy := filepath.Join(home, ".gemini", "antigravity-cli")
+	isolatedAgy := filepath.Join(home, "agy-work")
+	isolatedAgySub := filepath.Join(isolatedAgy, ".gemini", "antigravity-cli")
+	for _, dir := range []string{defaultClaude, customClaude, defaultCodex, customCodex, defaultAgy, isolatedAgySub} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		kind, input, want string
+	}{
+		{"claude", "~/.claude", LocalLoginRef},
+		{"claude", defaultClaude, LocalLoginRef},
+		{"claude", "~/.cc-switch/claude-accounts/abc/config", LocalLoginRef + customClaude},
+		{"codex", defaultCodex, LocalLoginRef},
+		{"codex", customCodex, LocalLoginRef + customCodex},
+		{"agy", "~", LocalLoginRef},
+		{"agy", defaultAgy, LocalLoginRef},
+		{"agy", isolatedAgy, LocalLoginRef + isolatedAgy},
+		{"agy", isolatedAgySub, LocalLoginRef + isolatedAgy},
+	} {
+		got, err := ResolveLocalLogin(tc.kind, tc.input)
+		if err != nil || got != tc.want {
+			t.Fatalf("ResolveLocalLogin(%q, %q) = (%q, %v), want %q", tc.kind, tc.input, got, err, tc.want)
+		}
+	}
+
+	claudeEnv := localLoginEnv(Account{Engine: "claude", Kind: "subscription", AuthDir: LocalLoginRef + customClaude})
+	if claudeEnv["CLAUDE_CONFIG_DIR"] != customClaude {
+		t.Fatalf("claude isolated dir not bound to CLAUDE_CONFIG_DIR: %v", claudeEnv)
+	}
+	codexEnv := localLoginEnv(Account{Engine: "codex", Kind: "subscription", AuthDir: LocalLoginRef + customCodex})
+	if codexEnv["CODEX_HOME"] != customCodex {
+		t.Fatalf("codex isolated dir not bound to CODEX_HOME: %v", codexEnv)
+	}
+}

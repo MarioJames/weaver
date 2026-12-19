@@ -21,9 +21,11 @@ type accountForm struct {
 	HasAPIKey bool
 	HadConfig bool
 
-	LocalLogin  bool
-	LoginSource string
-	LocalDir    string
+	LocalLogin     bool
+	LoginSource    string
+	LocalDir       string
+	LocalDirCustom bool
+	LocalSources   map[string][]localLoginSource
 
 	Provider    string
 	Protocol    string

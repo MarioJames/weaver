@@ -28,6 +28,8 @@ type accountService struct {
 	usageSetCalls int
 	modelCalls    int
 	workerCalls   []map[string]any
+	localSources  map[string][]localLoginSource
+	importCalls   []map[string]string
 }
 
 func newAccountService(t *testing.T) *accountService {
@@ -169,6 +171,37 @@ func (f *accountService) respond(conn net.Conn, req rpc.Request) {
 		if p.Protocol != nil {
 			acc.Protocol = *p.Protocol
 		}
+		result = acc
+	case "account.local-sources":
+		var p struct{ Engine string }
+		_ = json.Unmarshal(req.Params, &p)
+		if f.localSources != nil {
+			result = f.localSources[p.Engine]
+		} else {
+			result = []localLoginSource{}
+		}
+	case "account.import-local", "account.copy-local":
+		var p struct {
+			Engine    string `json:"engine"`
+			Label     string `json:"label"`
+			Directory string `json:"directory"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		f.importCalls = append(f.importCalls, map[string]string{
+			"method":    req.Method,
+			"engine":    p.Engine,
+			"label":     p.Label,
+			"directory": p.Directory,
+		})
+		id := fmt.Sprintf("acct_imp_%d", len(f.importCalls))
+		acc := account{
+			ID: id, Engine: p.Engine, Kind: "subscription", Label: p.Label,
+			Enabled: true, Ready: true, LocalLogin: req.Method == "account.import-local", AuthDir: p.Directory,
+		}
+		if acc.Label == "" {
+			acc.Label = p.Engine + " 导入账号"
+		}
+		f.data.Accounts = append(f.data.Accounts, acc)
 		result = acc
 	case "account.quota":
 		var p struct{ ID string }
@@ -1145,5 +1178,67 @@ func TestAccountCheckRefreshesQuotaAndClearsError(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("已检查全部账号并刷新额度") {
 		t.Fatalf("expected check-all toast with quota refresh: %v", tt.Texts())
+	}
+}
+
+func TestImportLocalAccountSupportsPickingAndTypingDirectory(t *testing.T) {
+	f := newAccountService(t)
+	ccPath := "/home/tester/.cc-switch/claude-accounts/40a6179419464bc1838c176e95487b73/config"
+	f.localSources = map[string][]localLoginSource{
+		"claude": {
+			{Path: "/home/tester/.claude", Label: "Claude Code 默认目录 · ~/.claude", Origin: "default"},
+			{Path: ccPath, Label: "CC Switch · dev@example.com · ~/.cc-switch/claude-accounts/40a6179419464bc1838c176e95487b73/config", Origin: "cc-switch"},
+		},
+		"codex": {
+			{Path: "/home/tester/.codex", Label: "Codex 默认目录 · ~/.codex", Origin: "default"},
+		},
+	}
+
+	a, tt := openAccounts(t, f)
+	click(t, tt, "导入本地账号")
+	waitFor(t, tt, a, func() bool {
+		st := accountsFor(a)
+		return st.form != nil && len(st.form.LocalSources["claude"]) == 2
+	})
+	tt.Frame()
+
+	// Open the source directory dropdown and choose the CC Switch isolated directory.
+	click(t, tt, "选择来源目录")
+	tt.Frame()
+	if !tt.HasText("Claude Code 默认目录 · ~/.claude") || !tt.HasText("CC Switch · dev@example.com · ~/.cc-switch/claude-accounts/40a6179419464bc1838c176e95487b73/config") {
+		t.Fatalf("expected default and cc-switch options in dropdown: %v", tt.Texts())
+	}
+	click(t, tt, "CC Switch · dev@example.com · ~/.cc-switch/claude-accounts/40a6179419464bc1838c176e95487b73/config")
+	tt.Frame()
+	click(t, tt, "导入账号")
+	waitFor(t, tt, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.importCalls) == 1 && accountsFor(a).form == nil
+	})
+	if got := f.importCalls[0]; got["method"] != "account.import-local" || got["engine"] != "claude" || got["directory"] != ccPath {
+		t.Fatalf("unexpected import call: %+v", got)
+	}
+
+	// Switch to Codex, manually type a custom directory, and copy to a new managed directory.
+	click(t, tt, "导入本地账号")
+	tt.Frame()
+	click(t, tt, "Claude Code")
+	click(t, tt, "Codex")
+	waitFor(t, tt, a, func() bool {
+		st := accountsFor(a)
+		return st.form != nil && len(st.form.LocalSources["codex"]) == 1
+	})
+	click(t, tt, "使用本地目录")
+	click(t, tt, "复制到新目录")
+	edit(t, tt, "来源目录路径", "/tmp/custom-codex", false)
+	click(t, tt, "复制并导入")
+	waitFor(t, tt, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.importCalls) == 2 && accountsFor(a).form == nil
+	})
+	if got := f.importCalls[1]; got["method"] != "account.copy-local" || got["engine"] != "codex" || got["directory"] != "/tmp/custom-codex" {
+		t.Fatalf("unexpected copy call: %+v", got)
 	}
 }

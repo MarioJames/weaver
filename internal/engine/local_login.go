@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -16,6 +17,13 @@ import (
 // LocalLoginRef in auth_dir denotes the tool's current login on this machine.
 // An absolute path after the prefix denotes an existing isolated CLI home.
 const LocalLoginRef = "local:"
+
+// LocalLoginSource describes a selectable native or isolated login directory.
+type LocalLoginSource struct {
+	Path   string `json:"path"`
+	Label  string `json:"label"`
+	Origin string `json:"origin"` // "default" or "cc-switch"
+}
 
 func (a Account) UsesLocalLogin() bool {
 	return a.Kind == "subscription" && strings.HasPrefix(a.AuthDir, LocalLoginRef)
@@ -38,36 +46,258 @@ func LocalLoginName(kind string) string {
 	}
 }
 
-// ResolveLocalLogin normalizes an existing independent Antigravity home. The
-// desktop's default keyring is a separate source and always has one reference.
+func expandHomePath(dir, home string) string {
+	dir = strings.TrimSpace(dir)
+	if dir == "~" {
+		return home
+	}
+	if strings.HasPrefix(dir, "~/") {
+		return filepath.Join(home, dir[2:])
+	}
+	return dir
+}
+
+func shortenHomePath(path, home string) string {
+	if home == "" {
+		return path
+	}
+	if path == home {
+		return "~"
+	}
+	prefix := home + string(filepath.Separator)
+	if strings.HasPrefix(path, prefix) {
+		return "~" + string(filepath.Separator) + strings.TrimPrefix(path, prefix)
+	}
+	return path
+}
+
+func canonicalPath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return filepath.Clean(path)
+}
+
+// DefaultLocalLoginDir returns the engine's default native configuration directory.
+func DefaultLocalLoginDir(kind string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", errors.New("无法确定本机用户目录")
+	}
+	switch kind {
+	case "claude":
+		if override := expandHomePath(os.Getenv("CLAUDE_CONFIG_DIR"), home); override != "" {
+			if filepath.IsAbs(override) {
+				return filepath.Clean(override), nil
+			}
+			return filepath.Join(home, override), nil
+		}
+		return filepath.Join(home, ".claude"), nil
+	case "codex":
+		if override := expandHomePath(os.Getenv("CODEX_HOME"), home); override != "" {
+			if filepath.IsAbs(override) {
+				return filepath.Clean(override), nil
+			}
+			return filepath.Join(home, override), nil
+		}
+		return filepath.Join(home, ".codex"), nil
+	case "agy":
+		return filepath.Join(home, ".gemini", "antigravity-cli"), nil
+	default:
+		return "", errors.New("本地导入支持 Claude Code、Codex 和 Antigravity")
+	}
+}
+
+// ResolveLocalLogin normalizes a native default or isolated login directory.
+// Choosing or entering the engine's default directory resolves to LocalLoginRef
+// so repeated imports reuse the same default account.
 func ResolveLocalLogin(kind, dir string) (string, error) {
 	if LocalLoginName(kind) == "" {
 		return "", errors.New("本地导入支持 Claude Code、Codex 和 Antigravity")
-	}
-	if dir == "" {
-		return LocalLoginRef, nil
-	}
-	if kind != "agy" || !filepath.IsAbs(dir) {
-		return "", errors.New("只有 Antigravity 支持填写独立登录目录，请使用绝对路径")
-	}
-	path, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return "", errors.New("找不到独立登录目录，请检查路径")
-	}
-	if info, err := os.Stat(path); err != nil || !info.IsDir() {
-		return "", errors.New("请选择已登录的 Antigravity 独立目录")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", errors.New("无法确定本机用户目录")
 	}
-	if canonical, err := filepath.EvalSymlinks(home); err == nil {
-		home = canonical
+	dir = expandHomePath(dir, home)
+	if dir == "" {
+		return LocalLoginRef, nil
 	}
-	if path == home {
-		return "", errors.New("默认用户目录使用本机登录，请留空独立登录目录")
+	if !filepath.IsAbs(dir) {
+		return "", errors.New("来源目录请使用绝对路径")
+	}
+	path, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", errors.New("找不到来源目录，请检查路径")
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("请选择已登录的 %s 目录", LocalLoginName(kind))
+	}
+	path = filepath.Clean(path)
+	if kind == "agy" && filepath.Base(path) == "antigravity-cli" && filepath.Base(filepath.Dir(path)) == ".gemini" {
+		path = filepath.Dir(filepath.Dir(path))
+	}
+	canonHome := canonicalPath(home)
+	if kind == "agy" {
+		if path == canonHome {
+			return LocalLoginRef, nil
+		}
+		return LocalLoginRef + path, nil
+	}
+	if defDir, err := DefaultLocalLoginDir(kind); err == nil && path == canonicalPath(defDir) {
+		return LocalLoginRef, nil
 	}
 	return LocalLoginRef + path, nil
+}
+
+// DiscoverLocalLoginSources lists selectable native login directories for kind:
+// the engine's default directory first, followed by CC Switch isolated account directories.
+func DiscoverLocalLoginSources(kind string) []LocalLoginSource {
+	name := LocalLoginName(kind)
+	if name == "" {
+		return nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	out := []LocalLoginSource{}
+	add := func(src LocalLoginSource) {
+		if src.Path == "" {
+			return
+		}
+		key := canonicalPath(src.Path)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, src)
+	}
+	if defDir, err := DefaultLocalLoginDir(kind); err == nil {
+		add(LocalLoginSource{
+			Path:   defDir,
+			Label:  fmt.Sprintf("%s 默认目录 · %s", name, shortenHomePath(defDir, home)),
+			Origin: "default",
+		})
+	}
+	for _, src := range discoverCCSwitchSources(kind, home) {
+		add(src)
+	}
+	return out
+}
+
+func discoverCCSwitchSources(kind, home string) []LocalLoginSource {
+	ccRoot := filepath.Join(home, ".cc-switch")
+	switch kind {
+	case "claude":
+		return discoverCCSwitchClaudeSources(ccRoot, home)
+	case "codex":
+		return discoverCCSwitchDirEntries(filepath.Join(ccRoot, "codex-accounts"), home, true)
+	case "agy":
+		return discoverCCSwitchDirEntries(filepath.Join(ccRoot, "agy-accounts"), home, false)
+	default:
+		return nil
+	}
+}
+
+func discoverCCSwitchClaudeSources(ccRoot, home string) []LocalLoginSource {
+	meta := map[string]string{}
+	if raw, err := os.ReadFile(filepath.Join(ccRoot, "claude_accounts.json")); err == nil {
+		var store struct {
+			Accounts map[string]struct {
+				LocalID string `json:"localId"`
+				Email   string `json:"email"`
+				OrgName string `json:"orgName"`
+				Plan    string `json:"plan"`
+			} `json:"accounts"`
+		}
+		if json.Unmarshal(raw, &store) == nil {
+			for key, acc := range store.Accounts {
+				if acc.LocalID == "" {
+					continue
+				}
+				display := strings.TrimSpace(acc.Email)
+				if display == "" {
+					display = strings.TrimSpace(acc.OrgName)
+				}
+				if display == "" {
+					short := key
+					if len(short) > 6 {
+						short = short[:6]
+					}
+					display = "Claude (" + short + ")"
+				}
+				if plan := strings.TrimSpace(acc.Plan); plan != "" {
+					display += " (" + plan + ")"
+				}
+				meta[acc.LocalID] = display
+			}
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(ccRoot, "claude-accounts"))
+	if err != nil {
+		return nil
+	}
+	out := make([]LocalLoginSource, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		localID := entry.Name()
+		cfgDir := filepath.Join(ccRoot, "claude-accounts", localID, "config")
+		info, err := os.Stat(cfgDir)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		shortID := localID
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		display := meta[localID]
+		if display == "" {
+			display = shortID
+		}
+		out = append(out, LocalLoginSource{
+			Path:   cfgDir,
+			Label:  fmt.Sprintf("CC Switch · %s · %s", display, shortenHomePath(cfgDir, home)),
+			Origin: "cc-switch",
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	return out
+}
+
+func discoverCCSwitchDirEntries(root, home string, preferConfigSubdir bool) []LocalLoginSource {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	out := make([]LocalLoginSource, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		id := entry.Name()
+		dir := filepath.Join(root, id)
+		if preferConfigSubdir {
+			cfg := filepath.Join(dir, "config")
+			if info, err := os.Stat(cfg); err == nil && info.IsDir() {
+				dir = cfg
+			}
+		}
+		shortID := id
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		out = append(out, LocalLoginSource{
+			Path:   dir,
+			Label:  fmt.Sprintf("CC Switch · %s · %s", shortID, shortenHomePath(dir, home)),
+			Origin: "cc-switch",
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	return out
 }
 
 // localLoginEnv reuses only the engine's native auth context after CleanEnv
@@ -77,11 +307,15 @@ func localLoginEnv(a Account) map[string]string {
 	env := map[string]string{}
 	switch a.Engine {
 	case "claude":
-		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		if dir := a.LocalLoginDir(); dir != "" {
+			env["CLAUDE_CONFIG_DIR"] = dir
+		} else if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
 			env["CLAUDE_CONFIG_DIR"] = dir
 		}
 	case "codex":
-		if dir := os.Getenv("CODEX_HOME"); dir != "" {
+		if dir := a.LocalLoginDir(); dir != "" {
+			env["CODEX_HOME"] = dir
+		} else if dir := os.Getenv("CODEX_HOME"); dir != "" {
 			env["CODEX_HOME"] = dir
 		}
 	case "agy":
@@ -107,6 +341,12 @@ func (a Account) LocalLoginQuotaDir() (string, error) {
 		override, fallback = env["CLAUDE_CONFIG_DIR"], ".claude"
 	case "codex":
 		override, fallback = env["CODEX_HOME"], ".codex"
+	case "agy":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", errors.New("无法确定本机用户目录")
+		}
+		return home, nil
 	default:
 		return "", errors.New("此账号没有可直接读取的登录目录")
 	}
@@ -186,7 +426,7 @@ func checkLocalLogin(ctx context.Context, a Account) (bool, string) {
 		}
 	}
 	if a.LocalLoginDir() != "" {
-		return false, "未检测到独立目录中的 Antigravity 登录，请检查目录和登录状态后重试"
+		return false, fmt.Sprintf("未检测到独立目录中的 %s 登录，请检查目录和登录状态后重试", name)
 	}
 	return false, fmt.Sprintf("未检测到本机 %s 的账号登录，请在原工具登录后重试", name)
 }

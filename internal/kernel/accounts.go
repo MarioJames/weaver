@@ -137,9 +137,6 @@ func (k *Kernel) ImportLocalAccount(kind, label, directory string) (*Account, er
 // CopyLocalAccount checks and copies only the portable login into a new managed
 // account. Incomplete directories never become visible to the scheduler.
 func (k *Kernel) CopyLocalAccount(kind, label, directory string) (*Account, error) {
-	if kind == "agy" && strings.TrimSpace(directory) == "" {
-		return nil, errf("INVALID", "复制 Antigravity 登录时，请填写已登录的来源目录")
-	}
 	source, err := k.checkedLocalAccount(kind, label, directory)
 	if err != nil {
 		return nil, err
