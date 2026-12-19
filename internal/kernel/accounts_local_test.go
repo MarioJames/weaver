@@ -183,9 +183,13 @@ func TestImportIndependentAntigravityDirectoriesRoutesDistinctAccounts(t *testin
 }
 
 func TestImportAndCopyLocalClaudeFromIsolatedDirectory(t *testing.T) {
-	home := t.TempDir()
+	home, bin := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	defaultDir := filepath.Join(home, ".claude")
 	ccDir := filepath.Join(home, ".cc-switch", "claude-accounts", "slot1", "config")
 	for _, dir := range []string{defaultDir, ccDir} {
