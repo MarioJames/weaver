@@ -369,9 +369,22 @@ func TestTaskEmptyState(t *testing.T) {
 	tasksWait(t, tt, "还没有任务", 5*time.Second)
 }
 
-// The navigation stays on the left while each page limits how far readers
-// have to scan between the first column and the actions on a wide display.
+// Small and standard desktop windows stay at 1.0x zoom; wide displays scale
+// smoothly and uniformly through c.SetZoom without double-scaling the sidebar.
 func TestWideDesktopEnlargesReadingAndSidebar(t *testing.T) {
+	if z := desktopZoomFor(1280, 820); z != 1.0 {
+		t.Fatalf("1280x820 zoom = %.2f, want 1.00", z)
+	}
+	if z := desktopZoomFor(1440, 900); z != 1.0 {
+		t.Fatalf("1440x900 zoom = %.2f, want 1.00", z)
+	}
+	if z := desktopZoomFor(1920, 1080); z <= 1.02 || z >= wideDesktopZoom {
+		t.Fatalf("1920x1080 zoom = %.2f, want smooth intermediate zoom", z)
+	}
+	if z := desktopZoomFor(2560, 1360); z != wideDesktopZoom {
+		t.Fatalf("2560x1360 zoom = %.2f, want %.2f", z, wideDesktopZoom)
+	}
+
 	f := newAccountService(t)
 	a := testApp(t, &f.fakeService)
 	tt := ui.NewTester(a.view, 1440, 900)
@@ -382,8 +395,11 @@ func TestWideDesktopEnlargesReadingAndSidebar(t *testing.T) {
 	tt.SetSize(2560, 1339)
 	wideNav := rectOf(t, tt, "账号")
 	wideBody := rectOf(t, tt, "可用候选")
-	if wideNav.W < 390 || wideNav.H < nav.H*1.5 {
+	if wideNav.W < nav.W*1.18 || wideNav.H < nav.H*1.18 {
 		t.Errorf("宽屏导航点击区 %.0f×%.0f，普通窗口 %.0f×%.0f", wideNav.W, wideNav.H, nav.W, nav.H)
+	}
+	if wideNav.W > 320 {
+		t.Errorf("宽屏导航不应双重放大过宽：%.0f", wideNav.W)
 	}
 	if wideBody.H < body.H*1.18 {
 		t.Errorf("宽屏文字行高 %.1f，普通窗口 %.1f", wideBody.H, body.H)
@@ -406,7 +422,7 @@ func TestWideDesktopCentersPageContent(t *testing.T) {
 		right    string
 		maxWidth float32
 	}{
-		{"概览", "并行占用", "可用候选", 1470},
+		{"概览", "并行占用", "可用候选", 1560},
 		{"账号", "Claude 5x Max", "接入账号", 1710},
 	} {
 		if page.name != "概览" {
@@ -423,5 +439,54 @@ func TestWideDesktopCentersPageContent(t *testing.T) {
 		if center := (left + right) / 2; center < wantCenter-120 || center > wantCenter+120 {
 			t.Errorf("%s 内容中心为 %.0f，主区中心为 %.0f", page.name, center, wantCenter)
 		}
+	}
+}
+
+func TestOverviewMissionBoardShowsWorkersAndJumpsToTaskDetail(t *testing.T) {
+	f := newTasksFake(t)
+	now := time.Now().UnixMilli()
+	f.data.Overview.Missions = 1
+	f.data.Overview.Active = 2
+	f.data.Overview.MissionBoard = []overviewMission{
+		{
+			ID:             fxMain,
+			Title:          fxTitle,
+			State:          "running",
+			LastActivityAt: now - 30_000,
+			TotalPackages:  4,
+			AcceptedCount:  2,
+			RunningCount:   2,
+			RunningWorkers: []overviewWorkerCount{
+				{Worker: "codex_sol_medium", Count: 2},
+			},
+			TotalAttempts: 5,
+			UsedWorkers: []overviewWorkerCount{
+				{Worker: "codex_sol_medium", Count: 3},
+				{Worker: "agy_helium", Count: 2},
+			},
+			DecidedCount:   3,
+			AcceptedTrials: 2,
+		},
+	}
+	a := testApp(t, f.fakeService)
+	tt := ui.NewTester(a.view, 1280, 820)
+	for _, want := range []string{
+		"任务看板",
+		fxTitle,
+		"在跑 2 个",
+		"累计 5 次（2 个候选）",
+		"包进度 2 / 4",
+		"采纳率 67%（2/3）",
+		"在跑 codex_sol_medium ×2",
+		"agy_helium ×2",
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("概览任务看板缺少 %q：%v", want, tt.Texts())
+		}
+	}
+	click(t, tt, "查看任务 "+fxTitle)
+	tasksWait(t, tt, "创建主任务", 5*time.Second)
+	if a.page != "任务" {
+		t.Fatalf("点击任务看板卡片后未跳转到任务页，当前页=%q", a.page)
 	}
 }

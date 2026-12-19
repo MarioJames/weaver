@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"math"
 	"strings"
 	"testing"
 	"time"
@@ -51,9 +50,9 @@ func indexOf(tt *ui.Tester, sub string) int {
 	return -1
 }
 
-// Find reports window DIPs, including the desktop zoom.
+// lines is the most text rows a box of this height can hold.
 func lines(r ui.Rect, size, lineHeight float32) int {
-	return int(math.Round(float64(r.H / (size * lineHeight * desktopZoom))))
+	return int((r.H + 1) / (size * lineHeight * desktopZoom))
 }
 
 // A4, A20: the dispatch is one card; operations stay folded; the conversation starts with the first message.

@@ -185,7 +185,7 @@ func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 		}
 		line := ui.Row(c.Key(i)).Height(quotaLineHeight).Gap(6).Padding(0, 6, 0, 0).AlignItems(ui.Center)
 		line.Children(func() {
-			ui.Column(c).Width(102).Children(func() {
+			ui.Column(c).Width(112).Children(func() {
 				display.Text(c, quotaWindowLabel(w), display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).SingleLine()
 			})
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {

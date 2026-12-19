@@ -57,8 +57,8 @@ func (a *app) accountsPage(c *ui.Context) {
 	st := accountsFor(a)
 	a.pageHeader(c, "账号", fmt.Sprintf("%d 个账号", len(a.snapshot.Accounts)), func() {
 		button := func(label string, variant action.ButtonVariant) ui.Element {
-			return action.Button(c, label, action.ButtonProps{Variant: variant, Size: theme.Large}).
-				FontSize(bodyFontSize)
+			return action.Button(c, label, action.ButtonProps{Variant: variant, Size: theme.Middle}).
+				FontSize(labelFontSize)
 		}
 		checkLabel := "全部检查"
 		if a.busy[checkKey] {
@@ -104,8 +104,8 @@ var accountColumns = []accountColumn{
 	{title: "账号", grow: true, weight: 1.9, minW: 112},
 	{title: "状态", width: 80},
 	{title: "用它的候选", grow: true, weight: 1.2, minW: 112},
-	{title: "用量 / 额度", grow: true, weight: 2.1, minW: 168},
-	{title: "剩余 / 重置", grow: true, weight: 0.8, minW: 82},
+	{title: "用量 / 额度", grow: true, weight: 2.2, minW: 176},
+	{title: "剩余 / 重置", grow: true, weight: 0.85, minW: 90},
 	{title: "启用", width: 44, align: ui.Center},
 	{title: "操作", width: 132, align: ui.End},
 }

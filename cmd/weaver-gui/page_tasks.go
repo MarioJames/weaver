@@ -15,6 +15,13 @@ import (
 func (a *app) tasksPage(c *ui.Context) {
 	root := ui.Column(c.Key("tasks")).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Gap(12)
 	s := ui.Local(root, "tasks", newTaskState)
+	if a.pendingTaskID != "" {
+		target := a.pendingTaskID
+		a.pendingTaskID = ""
+		if s.selected != target {
+			a.selectTask(s, target)
+		}
+	}
 	a.pollTasks(s, false)
 	if s.selected == "" {
 		c.After(max(50*time.Millisecond, time.Until(s.nextPoll)))

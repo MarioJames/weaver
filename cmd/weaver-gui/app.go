@@ -91,12 +91,33 @@ type worker struct {
 	Available    bool        `json:"available"`
 	Reason       string      `json:"reason,omitempty"`
 }
+type overviewWorkerCount struct {
+	Worker string `json:"worker"`
+	Count  int    `json:"count"`
+}
+type overviewMission struct {
+	ID             string                `json:"id"`
+	Title          string                `json:"title"`
+	State          string                `json:"state"`
+	Activity       string                `json:"activity,omitempty"`
+	LastActivityAt int64                 `json:"lastActivityAt,omitempty"`
+	ClosedAt       int64                 `json:"closedAt,omitempty"`
+	TotalPackages  int                   `json:"totalPackages"`
+	AcceptedCount  int                   `json:"acceptedCount"`
+	RunningCount   int                   `json:"runningCount"`
+	RunningWorkers []overviewWorkerCount `json:"runningWorkers,omitempty"`
+	TotalAttempts  int                   `json:"totalAttempts"`
+	UsedWorkers    []overviewWorkerCount `json:"usedWorkers,omitempty"`
+	DecidedCount   int                   `json:"decidedCount"`
+	AcceptedTrials int                   `json:"acceptedTrials"`
+}
 type overview struct {
-	Missions int            `json:"openMissions"`
-	Packages map[string]int `json:"packages"`
-	Active   int            `json:"active"`
-	Capacity int            `json:"capacity"`
-	Timers   int            `json:"timers"`
+	Missions     int               `json:"openMissions"`
+	Packages     map[string]int    `json:"packages"`
+	Active       int               `json:"active"`
+	Capacity     int               `json:"capacity"`
+	Timers       int               `json:"timers"`
+	MissionBoard []overviewMission `json:"missionBoard,omitempty"`
 }
 type resident struct {
 	AccountID string `json:"accountId"`
@@ -127,6 +148,7 @@ type app struct {
 	client        client
 	snapshot      snapshot
 	page          string
+	pendingTaskID string
 	loaded        bool
 	offline       bool
 	reason        string
@@ -255,7 +277,7 @@ func (a *app) view(c *ui.Context) {
 	windowWidth, windowHeight := c.Size()
 	windowWidth, windowHeight = windowWidth*c.Zoom(), windowHeight*c.Zoom()
 	wide := wideDesktopProgress(windowWidth, windowHeight)
-	c.SetZoom(desktopZoom + (wideDesktopZoom-desktopZoom)*wide)
+	c.SetZoom(desktopZoomFor(windowWidth, windowHeight))
 	// The tester has no native Window to invalidate. Its clock pumps pending results.
 	if a.invalidate == nil {
 		c.After(100 * time.Millisecond)
@@ -271,7 +293,7 @@ func (a *app) view(c *ui.Context) {
 	}
 	root.Fill().AlignItems(ui.Stretch).Padding(8).Gap(8).Background(tk.BgLayout)
 	root.Children(func() {
-		a.navigation(c, compact, wide)
+		a.navigation(c, compact)
 		card := ui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Background(tk.BgContainer).
 			Radius(tk.BorderRadiusLG).Border(1, tk.BorderSecondary).Clip()
 		card.Children(func() {
@@ -279,13 +301,13 @@ func (a *app) view(c *ui.Context) {
 				a.serviceUnavailable(c)
 				return
 			}
-			padding, gap := float32(24), float32(16)
+			padding, gap := float32(22), float32(16)
 			if compact {
-				padding, gap = 16, 14
+				padding, gap = 14, 12
 			}
 			top := padding
-			if a.page == "概览" && windowWidth >= 1700*desktopZoom && windowHeight >= 900*desktopZoom {
-				top = min(128, height/10)
+			if a.page == "概览" && windowWidth >= 1800 && windowHeight >= 960 {
+				top = min(48, height/16)
 			}
 			// The task page scrolls its own list and conversation, so it takes the full height.
 			owned := a.page == "任务" && a.loaded
@@ -296,7 +318,7 @@ func (a *app) view(c *ui.Context) {
 				shell = ui.Scroll(c.Key(a.page))
 			}
 			shell.Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Center).Children(func() {
-				contentWidth := pageContentWidth(a.page) * (1 - 0.12*wide)
+				contentWidth := pageContentWidth(a.page) * (1 - 0.08*wide)
 				body := ui.Column(c).FillWidth().MaxWidth(contentWidth+padding*2).
 					Padding(top, padding, padding).Gap(gap)
 				if owned {

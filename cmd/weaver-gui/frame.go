@@ -21,7 +21,7 @@ var navPages = []struct {
 }
 
 // Keep room for the account and worker tables before restoring the sidebar.
-const sidebarMinWidth = 1100
+const sidebarMinWidth = 1040
 
 func pageIcon(page string) *ui.SVG {
 	for _, p := range navPages {
@@ -33,14 +33,14 @@ func pageIcon(page string) *ui.SVG {
 }
 
 // navItem is the sidebar row: an icon and a label, with a resting, hover and
-// selected surface taken from the theme. It reports a click, as the desktop
-// example's navItem does.
-func navItem(c *ui.Context, icon *ui.SVG, label string, active, compact bool, wide float32) bool {
+// selected surface taken from the theme. Overall scaling comes from c.SetZoom,
+// so navItem stays in uniform base DIPs without double-scaling on wide displays.
+func navItem(c *ui.Context, icon *ui.SVG, label string, active, compact bool) bool {
 	tk := theme.TokensOf(c)
-	height := 36 + 14*wide
-	padX, gap := 6+8*wide, 8+4*wide
-	glyph, fontSize := 18+6*wide, tk.FontSize+4*wide
-	iconBox := 26 + 10*wide
+	height := float32(36)
+	padX, gap := float32(8), float32(8)
+	glyph, fontSize := float32(18), tk.FontSize
+	iconBox := float32(26)
 	if compact {
 		height, padX, gap, glyph, fontSize = 32, 8, 5, 16, labelFontSize
 		iconBox = 20
@@ -68,24 +68,24 @@ func navItem(c *ui.Context, icon *ui.SVG, label string, active, compact bool, wi
 }
 
 // navigation draws the sidebar or the top bar in compact windows.
-func (a *app) navigation(c *ui.Context, compact bool, wide float32) {
+func (a *app) navigation(c *ui.Context, compact bool) {
 	if compact {
 		ui.Row(c).FillWidth().Shrink(0).Padding(4, 6).Gap(4).AlignItems(ui.Center).Children(func() {
 			brand(c, compact)
 			ui.Box(c).Width(4)
 			for _, page := range navPages {
-				if navItem(c.Key("nav:"+page.name), page.icon(), page.name, a.page == page.name, true, 0) {
+				if navItem(c.Key("nav:"+page.name), page.icon(), page.name, a.page == page.name, true) {
 					a.navigateTo(page.name)
 				}
 			}
 		})
 		return
 	}
-	ui.Column(c).Width(212 + 90*wide).Shrink(0).Padding(4 + 4*wide).Children(func() {
+	ui.Column(c).Width(208).Shrink(0).Padding(6).Children(func() {
 		ui.Column(c).Padding(8, 8, 12, 8).Children(func() { brand(c, false) })
-		ui.Column(c).Gap(2 + 4*wide).Children(func() {
+		ui.Column(c).Gap(2).Children(func() {
 			for _, page := range navPages {
-				if navItem(c.Key("nav:"+page.name), page.icon(), page.name, a.page == page.name, false, wide) {
+				if navItem(c.Key("nav:"+page.name), page.icon(), page.name, a.page == page.name, false) {
 					a.navigateTo(page.name)
 				}
 			}
@@ -101,12 +101,17 @@ func (a *app) navigateTo(page string) {
 	a.page = page
 }
 
+func (a *app) openTaskDetail(missionID string) {
+	a.pendingTaskID = missionID
+	a.page = "任务"
+}
+
 // pageContentWidth sets the maximum width of each page inside the workspace.
 // Tables have more room for data and row actions than summaries and settings.
 func pageContentWidth(page string) float32 {
 	switch page {
 	case "概览":
-		return 1088
+		return 1160
 	case "设置":
 		return 992
 	case "任务":

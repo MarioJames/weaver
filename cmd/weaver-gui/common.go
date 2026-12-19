@@ -70,7 +70,7 @@ func (a *app) toastView(c *ui.Context) {
 	}
 	tk := theme.TokensOf(c)
 	ui.Overlay(c, func() {
-		ui.Row(c).Absolute().Left(0).Right(0).Top(16).Justify(ui.Center).PaddingX(16).Children(func() {
+		ui.Row(c).Absolute().Left(0).Right(0).Top(16).Justify(ui.Center).PaddingX(16).PassThrough().Children(func() {
 			row := ui.Row(c).Padding(10, 14).Gap(12).Radius(tk.BorderRadiusLG).
 				Background(tk.BgElevated).Border(1, tk.BorderSecondary).AlignItems(ui.Center)
 			tk.Elevate(row, theme.BoxShadowSecondary)
