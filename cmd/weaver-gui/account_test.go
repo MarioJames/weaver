@@ -1108,3 +1108,42 @@ func TestCodexCreditsAndResetCardsDisplay(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountCheckRefreshesQuotaAndClearsError(t *testing.T) {
+	f := newAccountService(t)
+	claude := f.find("import_e6f3c04da52965f2b7c02668")
+	claude.Quota = &accountQuota{
+		Status: "unknown",
+		Error:  "额度探测接口限流，请稍后重试",
+	}
+	a, tt := openAccounts(t, f)
+	if !tt.HasText("额度：额度探测接口限流，请稍后重试") {
+		t.Fatalf("missing initial quota error: %v", tt.Texts())
+	}
+
+	click(t, tt, "检查 Claude 5x Max")
+	waitFor(t, tt, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.quotaCalls == 1 && !a.busy["account:check:import_e6f3c04da52965f2b7c02668"]
+	})
+	tt.Frame()
+	if tt.HasText("额度：额度探测接口限流，请稍后重试") {
+		t.Fatalf("stale quota error was not cleared after check: %v", tt.Texts())
+	}
+	if !tt.HasText("42%") || !tt.HasText("已检查并刷新额度：Claude 5x Max") {
+		t.Fatalf("expected refreshed quota and toast after check: %v", tt.Texts())
+	}
+
+	// Header "全部检查" also refreshes ready subscription accounts' quotas (3 ready subscription accounts).
+	click(t, tt, "全部检查")
+	waitFor(t, tt, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.quotaCalls == 4 && !a.busy["accounts:check-all"]
+	})
+	tt.Frame()
+	if !tt.HasText("已检查全部账号并刷新额度") {
+		t.Fatalf("expected check-all toast with quota refresh: %v", tt.Texts())
+	}
+}

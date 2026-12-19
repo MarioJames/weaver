@@ -160,8 +160,12 @@ func (a *app) loginCommandExited(p *loginPanel, code int) {
 	}
 	p.CheckStarted = true
 	a.action(loginCheckKey(p.ID), func() (string, error) {
-		err := a.client.call("account.check", map[string]string{"id": p.ID}, nil)
+		var checked account
+		err := a.client.call("account.check", map[string]string{"id": p.ID}, &checked)
 		if err == nil {
+			if checked.Ready && hasQuota(checked) {
+				_ = a.client.call("account.quota", map[string]any{"id": p.ID}, nil)
+			}
 			a.refresh()
 		}
 		return "", err

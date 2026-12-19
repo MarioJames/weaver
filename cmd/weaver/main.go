@@ -968,11 +968,42 @@ func mergeEnv(base []string, overrides map[string]string) []string {
 
 var reGoogleOAuthURL = regexp.MustCompile(`https://accounts\.google\.com/o/oauth2/auth\S+`)
 
+// hasControllingTTY reports whether stdin is a terminal and /dev/tty is openable.
+// When agy runs with a piped stdin inside a terminal, it opens /dev/tty directly
+// to read the pasted OAuth authorization code, so weaver must not read os.Stdin
+// concurrently or it will steal the pasted line away from agy.
+func hasControllingTTY() bool {
+	fi, err := os.Stdin.Stat()
+	if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return false
+	}
+	_ = tty.Close()
+	return true
+}
+
+func hasValidAgyToken(path string) bool {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return false
+	}
+	var v struct {
+		Token struct {
+			AccessToken string `json:"access_token"`
+		} `json:"token"`
+	}
+	return json.Unmarshal(data, &v) == nil && v.Token.AccessToken != ""
+}
+
 // loginAgy runs agy's isolated OAuth sign-in flow: backs up any existing token
 // before re-login (restoring it on failure/cancellation), forwards the printed
-// OAuth URL to $BROWSER when set (so Weaver GUI offers its link bar), forwards
-// the pasted authorization code, and closes stdin so agy exits cleanly after
-// saving the token without running a prompt turn.
+// OAuth URL to $BROWSER when set (so Weaver GUI offers its link bar), leaves
+// /dev/tty exclusively to agy when running in a terminal (forwarding stdin only
+// when non-interactive), and closes stdin once the new token is written so agy
+// exits cleanly without running a prompt turn.
 func loginAgy(id string, argv []string, env map[string]string) error {
 	tokPath := filepath.Join(env["HOME"], ".gemini", "antigravity-cli", "antigravity-oauth-token")
 	bakPath := tokPath + ".login-bak"
@@ -997,6 +1028,12 @@ func loginAgy(id string, argv []string, env map[string]string) error {
 		restore()
 		return err
 	}
+	var closeStdinOnce sync.Once
+	closeStdin := func() {
+		closeStdinOnce.Do(func() { _ = stdinPipe.Close() })
+	}
+	defer closeStdin()
+
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
 		restore()
@@ -1043,28 +1080,51 @@ func loginAgy(id string, argv []string, env map[string]string) error {
 	go stream(stdoutPipe, os.Stdout)
 	go stream(stderrPipe, os.Stderr)
 
-	// Forward the pasted authorization code line from the user's terminal and
-	// immediately close stdin so agy saves the token and exits without running
-	// an agent turn.
-	go func() {
-		reader := bufio.NewReader(os.Stdin)
-		for {
-			line, readErr := reader.ReadString('\n')
-			if strings.TrimSpace(line) != "" {
-				_, _ = io.WriteString(stdinPipe, line)
-				_ = stdinPipe.Close()
-				return
+	done := make(chan struct{})
+	if hasControllingTTY() {
+		// In a real terminal / embedded PTY, agy reads the pasted authorization
+		// code directly from /dev/tty while stdin is a pipe. Do not read os.Stdin
+		// here; instead watch for the written token file and close stdinPipe so
+		// agy sees EOF on stream-json and exits cleanly.
+		go func() {
+			ticker := time.NewTicker(100 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					if hasValidAgyToken(tokPath) {
+						closeStdin()
+						return
+					}
+				}
 			}
-			if readErr != nil {
-				_ = stdinPipe.Close()
-				return
+		}()
+	} else {
+		// Non-interactive stdin (e.g. piped input or tests): forward the first
+		// non-empty line and close stdin immediately.
+		go func() {
+			reader := bufio.NewReader(os.Stdin)
+			for {
+				line, readErr := reader.ReadString('\n')
+				if strings.TrimSpace(line) != "" {
+					_, _ = io.WriteString(stdinPipe, line)
+					closeStdin()
+					return
+				}
+				if readErr != nil {
+					closeStdin()
+					return
+				}
 			}
-		}
-	}()
+		}()
+	}
 
 	wg.Wait()
 	runErr := cmd.Wait()
-	if info, statErr := os.Stat(tokPath); statErr == nil && info.Size() > 0 {
+	close(done)
+	if hasValidAgyToken(tokPath) {
 		if hadBackup {
 			_ = os.Remove(bakPath)
 		}

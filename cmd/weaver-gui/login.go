@@ -225,8 +225,12 @@ func (a *app) loginFallback(c *ui.Context, p *loginPanel) {
 func (a *app) checkLoginAgain(p *loginPanel) {
 	key := loginCheckKey(p.ID)
 	a.action(key, func() (string, error) {
-		err := a.client.call("account.check", map[string]string{"id": p.ID}, nil)
+		var checked account
+		err := a.client.call("account.check", map[string]string{"id": p.ID}, &checked)
 		if err == nil {
+			if checked.Ready && hasQuota(checked) {
+				_ = a.client.call("account.quota", map[string]any{"id": p.ID}, nil)
+			}
 			a.refresh()
 		}
 		return "", err

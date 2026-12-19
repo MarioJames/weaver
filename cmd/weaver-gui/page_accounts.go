@@ -65,17 +65,7 @@ func (a *app) accountsPage(c *ui.Context) {
 			checkLabel += "中…"
 		}
 		if button(checkLabel, action.Default).Disabled(a.busy[checkKey]).Clicked() {
-			a.action(checkKey, func() (string, error) {
-				err := a.client.call("account.check", map[string]any{}, nil)
-				if err == nil {
-					a.refresh()
-				}
-				return "", err
-			}, func(_ string, err error) {
-				if err == nil {
-					a.showToast("已检查全部账号")
-				}
-			})
+			a.checkAllAccounts(checkKey)
 		}
 		if button("导入本地账号", action.Default).Clicked() {
 			st.form = &accountForm{Mode: "import", Engine: "claude", Kind: "subscription", LoginSource: "existing"}
@@ -406,13 +396,7 @@ func (a *app) accountActions(c *ui.Context, acc account, open *bool) {
 	label := accountLabel(acc)
 	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 		a.rowButton(c, "account:check:"+acc.ID, "检查", "检查 "+label, func() {
-			a.action("account:check:"+acc.ID, func() (string, error) {
-				err := a.client.call("account.check", map[string]string{"id": acc.ID}, nil)
-				if err == nil {
-					a.refresh()
-				}
-				return "", err
-			}, nil)
+			a.checkAccount(acc)
 		})
 		a.rowButton(c, "account:edit:"+acc.ID, "编辑", "编辑 "+label, func() { a.openEdit(acc) })
 
@@ -447,6 +431,79 @@ func (a *app) accountActions(c *ui.Context, acc account, open *bool) {
 			a.confirmDelete(acc)
 		}
 	})
+}
+
+func (a *app) findAccount(id string) *account {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, item := range a.snapshot.Accounts {
+		if item.ID == id {
+			acc := item
+			return &acc
+		}
+	}
+	return nil
+}
+
+func (a *app) checkAccount(acc account) {
+	label := accountLabel(acc)
+	id := acc.ID
+	quotaSupported := hasQuota(acc)
+	a.action("account:check:"+id, func() (string, error) {
+		var checked account
+		if err := a.client.call("account.check", map[string]string{"id": id}, &checked); err != nil {
+			return "", err
+		}
+		if quotaSupported && checked.Ready {
+			a.mu.Lock()
+			delete(a.errors, "account:quota:"+id)
+			a.mu.Unlock()
+			if err := a.client.call("account.quota", map[string]any{"id": id}, nil); err != nil {
+				a.refresh()
+				return "", err
+			}
+		}
+		a.refresh()
+		if !checked.Ready {
+			return "已检查 " + label + "：未就绪", nil
+		}
+		if quotaSupported {
+			if latest := a.findAccount(id); latest != nil && latest.Quota != nil && latest.Quota.Error != "" {
+				return "已检查 " + label + "，额度刷新失败", nil
+			}
+			return "已检查并刷新额度：" + label, nil
+		}
+		return "已检查 " + label + "：就绪", nil
+	}, nil)
+}
+
+func (a *app) checkAllAccounts(key string) {
+	a.action(key, func() (string, error) {
+		var checked []account
+		if err := a.client.call("account.check", map[string]any{}, &checked); err != nil {
+			return "", err
+		}
+		refreshedQuota := false
+		for _, acc := range checked {
+			if !hasQuota(acc) || !acc.Ready {
+				continue
+			}
+			a.mu.Lock()
+			delete(a.errors, "account:quota:"+acc.ID)
+			a.mu.Unlock()
+			if err := a.client.call("account.quota", map[string]any{"id": acc.ID}, nil); err != nil {
+				a.mu.Lock()
+				a.errors["account:quota:"+acc.ID] = err.Error()
+				a.mu.Unlock()
+			}
+			refreshedQuota = true
+		}
+		a.refresh()
+		if refreshedQuota {
+			return "已检查全部账号并刷新额度", nil
+		}
+		return "已检查全部账号", nil
+	}, nil)
 }
 
 func (a *app) rowButton(c *ui.Context, key, text, label string, clicked func()) {
