@@ -477,7 +477,12 @@ func (c *Cold) failure(r *coldRun, norm *normalizer, exit exitRecord, exitKnown 
 			continue
 		}
 		if kind, retryAt := classify(norm.engine, text, now); kind != "" {
-			o.FailureKind, o.FailureMessage, o.RetryAt = kind, clip(vendorMessage(text), 1900), retryAt
+			o.FailureKind, o.RetryAt = kind, retryAt
+			if norm.engine == "agy" {
+				o.FailureMessage = Redact(text)
+			} else {
+				o.FailureMessage = clip(vendorMessage(text), 1900)
+			}
 			return o
 		}
 	}

@@ -6,18 +6,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MarioJames/weaver/internal/quota"
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
-type quotaWindow struct {
-	Label       string  `json:"label"`
-	Model       string  `json:"model,omitempty"`
-	UsedPercent float64 `json:"usedPercent"`
-	ResetsAt    int64   `json:"resetsAt,omitempty"`
-}
+type quotaWindow = quota.Window
 type quotaCredits struct {
 	HasCredits          bool    `json:"hasCredits"`
 	Unlimited           bool    `json:"unlimited,omitempty"`
@@ -244,6 +240,8 @@ func (a *app) quotaResetCell(c *ui.Context, acc account) {
 		text := "用后开始计时"
 		if w.ResetsAt != 0 {
 			text = quotaLocalTime(w.ResetsAt)
+		} else if w.UsedPercent >= 100 {
+			text = "重置时间未知"
 		}
 		ui.Row(c.Key(i)).Height(quotaLineHeight).AlignItems(ui.Center).Children(func() {
 			display.Text(c, text, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).FontFeatures("tnum").SingleLine()
@@ -267,19 +265,5 @@ func (a *app) quotaResetCell(c *ui.Context, acc account) {
 		ui.Row(c.Key("reset-credits")).Height(quotaLineHeight).AlignItems(ui.Center).Children(func() {
 			display.Text(c, text, display.TextProps{Type: display.TextSecondary, FontSize: detailFontSize}).FontFeatures("tnum").SingleLine()
 		})
-	}
-}
-
-// accountQuotaError shows why the last read failed; the previous windows stay in the row.
-func (a *app) accountQuotaError(c *ui.Context, acc account) {
-	if !hasQuota(acc) {
-		return
-	}
-	message := a.errors["account:quota:"+acc.ID]
-	if message == "" && acc.Quota != nil {
-		message = acc.Quota.Error
-	}
-	if message != "" {
-		ui.Column(c).Padding(0, 12, 10, 12).Children(func() { fieldError(c, "额度："+message) })
 	}
 }

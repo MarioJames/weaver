@@ -499,3 +499,41 @@ func TestRetiredSettingIsNotListed(t *testing.T) {
 		t.Fatal("the retired standby setting was accepted")
 	}
 }
+
+func TestAgyLocalQuotaStopsOnlyMatchingRoutesUntilLastReset(t *testing.T) {
+	f := newFixture(t)
+	now := quotaTestNow
+	f.k.now = func() time.Time { return now }
+	a, err := f.k.ImportLocalAccount("agy", "本地", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := now.Add(26 * time.Hour)
+	raw := fmt.Sprintf(`{"status":"available","windows":[
+		{"scope":"model","model":"gemini","label":"5 小时额度","usedPercent":100,"resetsAt":%d},
+		{"scope":"model","model":"gemini","label":"7 天额度","usedPercent":100,"resetsAt":%d},
+		{"scope":"model","model":"claude/gpt","usedPercent":1}]}`, now.Add(time.Hour).UnixMilli(), end.UnixMilli())
+	if _, err := f.k.db.Exec("UPDATE accounts SET quota=?, quota_checked_at=? WHERE id=?", raw, now.UnixMilli(), a.ID); err != nil {
+		t.Fatal(err)
+	}
+	score := 5.0
+	for _, model := range []string{"gemini-helium-xhigh", "claude-opus"} {
+		if _, err := f.k.SetWorker(WorkerInput{ID: model, Engine: "agy", Model: model, Intelligence: &score, Accounts: []string{a.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, q := pkg("g"), pkg("c")
+	p.Worker, q.Worker = "gemini-helium-xhigh", "claude-opus"
+	ids := f.submit(f.mission(), p, q)
+	if f.state(ids["g"]) != StatePending || f.state(ids["c"]) != StateLaunch {
+		t.Fatal("only Gemini should be blocked")
+	}
+	now = end.Add(-time.Minute)
+	if err := f.k.Dispatch(); err != nil || f.state(ids["g"]) != StatePending {
+		t.Fatalf("weekly limit lost: %v", err)
+	}
+	now = end
+	if err := f.k.Dispatch(); err != nil || f.state(ids["g"]) != StateLaunch {
+		t.Fatalf("did not recover: %v", err)
+	}
+}

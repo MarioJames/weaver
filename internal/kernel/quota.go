@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/MarioJames/weaver/internal/engine"
@@ -220,12 +219,11 @@ func quotaExhaustedReason(name string, s *quota.Snapshot, model string, now time
 	var reset int64
 	if s != nil {
 		for _, w := range s.Windows {
-			if w.UsedPercent < 100 || w.ResetsAt <= now.UnixMilli() {
+			if w.UsedPercent < 100 || !w.AppliesTo(model, now) {
 				continue
 			}
-			if w.Scope != "account" && !(w.Scope == "model" && model != "" && w.Model != "" &&
-				(strings.Contains(strings.ToLower(model), strings.ToLower(w.Model)) || strings.Contains(strings.ToLower(w.Model), strings.ToLower(model)))) {
-				continue
+			if w.ResetsAt == 0 {
+				return reason
 			}
 			// All blocking windows must reset before this route can run.
 			if w.ResetsAt > reset {

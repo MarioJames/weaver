@@ -570,3 +570,21 @@ printf '%s\n' '{"event":"result","result":{"conversation_id":"conv_agy_1","statu
 		}
 	})
 }
+
+func TestAgyQuotaResetHint(t *testing.T) {
+	now := time.Now()
+	for hint, wait := range map[string]time.Duration{
+		"4h2m16s": 4*time.Hour + 2*time.Minute + 16*time.Second,
+		"21h1m0s": 21*time.Hour + time.Minute,
+		"59s":     59 * time.Second, "0s": 0, "3hbroken": 0,
+	} {
+		msg := "Individual quota reached. Resets in " + hint + ".\nAGY_ERROR: RESOURCE_EXHAUSTED (code 429)"
+		kind, at := classify("agy", msg, now)
+		if kind != FailQuota || (wait == 0 && !at.IsZero()) || (wait != 0 && !at.Equal(now.Add(wait))) {
+			t.Errorf("%s: %s, %v", hint, kind, at)
+		}
+	}
+	if kind, _ := classify("agy", "RESOURCE_EXHAUSTED (code 429): too many requests", now); kind != FailRateLimit {
+		t.Fatalf("ordinary 429 classified as %s", kind)
+	}
+}

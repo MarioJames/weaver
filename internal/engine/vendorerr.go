@@ -9,9 +9,11 @@ import (
 )
 
 var (
-	reQuota = regexp.MustCompile(`(?i)FreeUsageLimitError|GoUsageLimitError|insufficient[_ ](?:balance|quota)|\b402\b|(?:usage|spending|credit|quota)[_ ]limit|(?:quota|(?:free|go)[_ ]usage).{0,30}(?:exceeded|exhausted)|(?:out of|insufficient|zero|no) (?:credits|balance)|balance.{0,20}(?:exhausted|insufficient)`)
-	reRate  = regexp.MustCompile(`(?i)rate[_ -]?limit|too many requests|\b429\b`)
-	reAuth  = regexp.MustCompile(`(?i)authentication[_ ](?:failed|error)|invalid[_ ]api[_ ]key|unauthorized|\b401\b`)
+	reQuota           = regexp.MustCompile(`(?i)FreeUsageLimitError|GoUsageLimitError|insufficient[_ ](?:balance|quota)|\b402\b|(?:usage|spending|credit|quota)[_ ]limit|(?:quota|(?:free|go)[_ ]usage).{0,30}(?:exceeded|exhausted)|(?:out of|insufficient|zero|no) (?:credits|balance)|balance.{0,20}(?:exhausted|insufficient)`)
+	reAgyResetIn      = regexp.MustCompile(`(?i)\bresets?\s+in\s+([0-9hms.]+)\b`)
+	reAgyQuotaReached = regexp.MustCompile(`(?i)\bindividual quota reached\b`)
+	reRate            = regexp.MustCompile(`(?i)rate[_ -]?limit|too many requests|\b429\b`)
+	reAuth            = regexp.MustCompile(`(?i)authentication[_ ](?:failed|error)|invalid[_ ]api[_ ]key|unauthorized|\b401\b`)
 
 	engineQuota = map[string]*regexp.Regexp{
 		"opencode": regexp.MustCompile(`(?i)FreeUsageLimitError|GoUsageLimitError|usage limit`),
@@ -46,7 +48,7 @@ func vendorMessage(message string) string {
 // never to model output. kind is "" when the text is an ordinary failure.
 func classify(engine, message string, now time.Time) (kind string, retryAt time.Time) {
 	switch {
-	case reQuota.MatchString(message):
+	case reQuota.MatchString(message) || (engine == "agy" && reAgyQuotaReached.MatchString(message)):
 		kind = FailQuota
 	case reRate.MatchString(message):
 		kind = FailRateLimit
@@ -59,6 +61,14 @@ func classify(engine, message string, now time.Time) (kind string, retryAt time.
 	}
 	if kind == "" || kind == FailAuth {
 		return kind, time.Time{}
+	}
+	if engine == "agy" {
+		// AGY reports compound durations such as "Resets in 4h2m16s."
+		if m := reAgyResetIn.FindStringSubmatch(message); m != nil {
+			if d, err := time.ParseDuration(strings.TrimSuffix(m[1], ".")); err == nil && d > 0 {
+				return kind, now.Add(d)
+			}
+		}
 	}
 	return kind, retryHint(message, now)
 }

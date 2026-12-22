@@ -207,7 +207,7 @@ func (k *Kernel) Finished(attemptID string, o engine.Outcome) {
 		}
 		limited := kind == engine.FailQuota || kind == engine.FailRateLimit || kind == engine.FailAuth
 		if limited {
-			if err := t.limitAccount(a.Account, kind, message, o.RetryAt); err != nil {
+			if err := t.limitAccount(a, kind, message, o.RetryAt); err != nil {
 				return err
 			}
 		}
@@ -264,11 +264,12 @@ const limitWindow = 2 * time.Hour
 // limitAccount pauses an account after a vendor limit. Repeated limits within
 // two hours climb the 10/30/60 minute ladder; a vendor-supplied retry time wins.
 // An authentication failure marks the account not ready until it is checked again.
-func (t *tx) limitAccount(id, kind, message string, retryAt time.Time) error {
+func (t *tx) limitAccount(a *Attempt, kind, message string, retryAt time.Time) error {
+	id := a.Account
 	var label string
 	var level int
-	var limitAt sql.NullInt64
-	if err := t.QueryRow(`SELECT label, limit_level, limit_at FROM accounts WHERE id=?`, id).Scan(&label, &level, &limitAt); err != nil {
+	var limitAt, pausedUntil sql.NullInt64
+	if err := t.QueryRow(`SELECT label, limit_level, limit_at, paused_until FROM accounts WHERE id=?`, id).Scan(&label, &level, &limitAt, &pausedUntil); err != nil {
 		if err == sql.ErrNoRows {
 			return nil
 		}
@@ -277,7 +278,8 @@ func (t *tx) limitAccount(id, kind, message string, retryAt time.Time) error {
 	if label == "" {
 		label = id
 	}
-	reason := failureLabel(kind) + "：" + clip(message, 200)
+	message = engine.Redact(message)
+	reason := failureLabel(kind) + "：" + clip(message, 4000)
 	if kind == engine.FailAuth {
 		if _, err := t.Exec(`UPDATE accounts SET ready=0, ready_reason=?, checked_at=? WHERE id=?`, reason, t.now, id); err != nil {
 			return err
@@ -289,12 +291,20 @@ func (t *tx) limitAccount(id, kind, message string, retryAt time.Time) error {
 	}
 	until := t.now + limitLadder[min(level, len(limitLadder)-1)].Milliseconds()
 	if !retryAt.IsZero() && retryAt.UnixMilli() > t.now {
-		until = min(retryAt.UnixMilli(), t.now+(24*time.Hour).Milliseconds())
+		cap := 24 * time.Hour
+		if a.Engine == "agy" && kind == engine.FailQuota {
+			cap *= 7 // AGY may report the remaining weekly window.
+		}
+		until = min(retryAt.UnixMilli(), t.now+cap.Milliseconds())
+	}
+	// A later failure from a parallel attempt must not shorten an existing pause.
+	if pausedUntil.Valid && pausedUntil.Int64 >= until {
+		return nil
 	}
 	if _, err := t.Exec(`UPDATE accounts SET paused_until=?, pause_reason=?, limit_level=?, limit_at=? WHERE id=?`, until, reason, level+1, t.now, id); err != nil {
 		return err
 	}
-	return t.accountEvent(fmt.Sprintf("账号「%s」暂停到 %s：%s", label, time.UnixMilli(until).Format("15:04"), reason))
+	return t.accountEvent(fmt.Sprintf("账号「%s」暂停到 %s：%s", label, time.UnixMilli(until).Format("15:04"), clip(reason, 200)))
 }
 
 // accountEvent records an account change on every mission that still has work

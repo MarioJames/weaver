@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1150,10 +1151,16 @@ func TestAccountCheckRefreshesQuotaAndClearsError(t *testing.T) {
 		Error:  "额度探测接口限流，请稍后重试",
 	}
 	a, tt := openAccounts(t, f)
-	if !tt.HasText("额度：额度探测接口限流，请稍后重试") {
+	if !tt.HasText("读取失败") || tt.HasText(claude.Quota.Error) {
+		t.Fatal("额度读取异常应折叠在状态详情中")
+	}
+	hoverStatus(t, tt, claude.Label)
+	if !tt.HasText(claude.Quota.Error) {
 		t.Fatalf("missing initial quota error: %v", tt.Texts())
 	}
 
+	tt.Move(0, 0)
+	tt.Advance(time.Second)
 	click(t, tt, "检查 Claude 5x Max")
 	waitFor(t, tt, a, func() bool {
 		f.mu.Lock()
@@ -1161,7 +1168,7 @@ func TestAccountCheckRefreshesQuotaAndClearsError(t *testing.T) {
 		return f.quotaCalls == 1 && !a.busy["account:check:import_e6f3c04da52965f2b7c02668"]
 	})
 	tt.Frame()
-	if tt.HasText("额度：额度探测接口限流，请稍后重试") {
+	if tt.HasText("读取失败") || tt.HasText("额度探测接口限流") {
 		t.Fatalf("stale quota error was not cleared after check: %v", tt.Texts())
 	}
 	if !tt.HasText("42%") || !tt.HasText("已检查并刷新额度：Claude 5x Max") {
@@ -1240,5 +1247,78 @@ func TestImportLocalAccountSupportsPickingAndTypingDirectory(t *testing.T) {
 	})
 	if got := f.importCalls[1]; got["method"] != "account.copy-local" || got["engine"] != "codex" || got["directory"] != "/tmp/custom-codex" {
 		t.Fatalf("unexpected copy call: %+v", got)
+	}
+}
+
+func hoverStatus(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	r := rectOf(t, tt, "状态详情 "+label)
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Advance(time.Second)
+}
+
+func TestAccountStatusHover(t *testing.T) {
+	f := newAccountService(t)
+	acc := &f.data.Accounts[0]
+	acc.Engine, acc.LocalLogin = "agy", true
+	acc.PausedUntil = time.Now().Add(10 * time.Minute).UnixMilli()
+	message := strings.Repeat("Individual quota reached. ", 12) + "AGY_ERROR: END"
+	acc.PauseReason = "额度耗尽：" + message
+	reset := time.Now().Add(4 * time.Hour)
+	acc.Quota = &accountQuota{CheckedAt: time.Now().UnixMilli(), Windows: []quotaWindow{
+		{Scope: "model", Model: "gemini", Label: "5 小时额度", UsedPercent: 100, ResetsAt: reset.UnixMilli()},
+	}}
+	f.data.Workers[0].Model = "gemini-helium-xhigh"
+	_, tt := openAccounts(t, f)
+	for _, width := range []int{1280, 780} {
+		tt.SetSize(width, 850)
+		if !tt.HasText("已暂停") || tt.HasText("AGY_ERROR") {
+			t.Fatal("error visible before hover or pause missing")
+		}
+		hoverStatus(t, tt, acc.Label)
+		for _, text := range []string{"停止原因", "额度耗尽", "受限候选", "5 小时 · gemini", "恢复时间", reset.Format("2006-01-02 15:04:05"), "剩余时间", "完整报错", message} {
+			if !tt.HasText(text) {
+				t.Fatalf("missing %q at width %d: %v", text, width, tt.Texts())
+			}
+		}
+		r := rectOf(t, tt, "停止原因")
+		tt.Move(r.X+2, r.Y+2)
+		tt.Advance(time.Second)
+		if !tt.HasText("完整报错") {
+			t.Fatal("hover panel closed when pointer entered it")
+		}
+		tt.Move(0, 0)
+		tt.Advance(time.Second)
+		if tt.HasText("完整报错") {
+			t.Fatal("hover panel stayed open")
+		}
+	}
+}
+
+func TestAgyStatusTracksEnabledPoolsAndExpiry(t *testing.T) {
+	now := time.Now()
+	acc := account{ID: "local", Engine: "agy", Kind: "subscription", LocalLogin: true, Enabled: true, Ready: true,
+		Quota: &accountQuota{CheckedAt: now.UnixMilli(), Windows: []quotaWindow{
+			{Scope: "model", Model: "gemini", Label: "7 天额度", UsedPercent: 100, ResetsAt: now.Add(time.Hour).UnixMilli()},
+		}},
+	}
+	a := &app{}
+	a.snapshot.Workers = []worker{
+		{ID: "debater_c", Model: "gemini-4-neon-xhigh", Enabled: true, Accounts: []string{acc.ID}},
+		{ID: "other", Model: "gpt-5", Enabled: false, Accounts: []string{acc.ID}},
+	}
+	if label, _ := a.accountStatusDetails(acc, now); label != "额度耗尽" {
+		t.Fatal(label)
+	}
+	a.snapshot.Workers[1].Enabled = true
+	if label, _ := a.accountStatusDetails(acc, now); label != "部分受限" {
+		t.Fatal(label)
+	}
+	if label, items := a.accountStatusDetails(acc, now.Add(time.Hour)); label != "就绪" || len(items) > 0 {
+		t.Fatal(label, items)
+	}
+	acc.Quota.Windows[0].ResetsAt = 0
+	if _, items := a.accountStatusDetails(acc, now); !slices.Contains(items, statusItem{"恢复时间", "待额度刷新后确认"}) {
+		t.Fatal(items)
 	}
 }

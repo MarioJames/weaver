@@ -97,8 +97,8 @@ func (t *tx) loadRouting() (*routing, error) {
 			ra := accounts[a.ID]
 			if ra == nil {
 				ra = &routeAccount{Account: a, Running: perAccount[a.ID]}
-				// Quota for a shared native login is informational.
-				if !a.UsesLocalLogin() {
+				// Native AGY usage reports the same model pools as managed accounts.
+				if !a.UsesLocalLogin() || a.Engine == "agy" {
 					ra.Snapshot = parseQuota(quotaText)
 				}
 				name := a.Label
@@ -109,9 +109,9 @@ func (t *tx) loadRouting() (*routing, error) {
 				case enabled == 0:
 					ra.Reason = fmt.Sprintf("账号「%s」已停用", name)
 				case pausedUntil > t.now:
-					ra.Reason = fmt.Sprintf("账号「%s」暂停到 %s（%s）", name, time.UnixMilli(pausedUntil).Format("15:04"), pauseReason)
+					ra.Reason = fmt.Sprintf("账号「%s」暂停到 %s（%s）", name, time.UnixMilli(pausedUntil).Format("15:04"), clip(pauseReason, 200))
 				case ready == 0:
-					ra.Reason = fmt.Sprintf("账号「%s」未就绪：%s", name, readyReason)
+					ra.Reason = fmt.Sprintf("账号「%s」未就绪：%s", name, clip(readyReason, 200))
 				default:
 					ra.Ready = true
 				}

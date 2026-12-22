@@ -304,7 +304,7 @@ func (k *Kernel) Accounts() ([]*Account, error) {
 			}
 			if supportsQuota(a.Engine, a.Kind) {
 				a.Quota = quotaView(quotaText, quotaChecked, quotaError, k.now())
-				if a.LocalLogin {
+				if a.LocalLogin && a.Engine != "agy" {
 					a.Quota.Factor = 1
 				}
 			}

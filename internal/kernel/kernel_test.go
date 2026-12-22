@@ -520,3 +520,33 @@ func TestResultIsPushedWhenNobodyWaitsAndNotRepeatedToTheNextWait(t *testing.T) 
 		t.Fatalf("the pushed result was delivered again: %+v", res.Wakes)
 	}
 }
+
+func TestAgyVendorLimitKeepsDetailAndWeeklyReset(t *testing.T) {
+	f := newFixture(t)
+	a, err := f.k.ImportLocalAccount("agy", "本地", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	score := 5.0
+	if _, err := f.k.SetWorker(WorkerInput{ID: "helium", Engine: "agy", Model: "gemini-helium-xhigh", Intelligence: &score, Accounts: []string{a.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	p := pkg("limited")
+	p.Worker = "helium"
+	q := pkg("parallel")
+	q.Worker = p.Worker
+	ids := f.submit(f.mission(), p, q)
+	id := ids["limited"]
+	if f.state(ids["parallel"]) != StateLaunch {
+		t.Fatal("second attempt was not dispatched")
+	}
+	until := time.Now().Add(50 * time.Hour)
+	message := strings.Repeat("详细错误 ", 220) + "AGY_ERROR: END"
+	f.k.Finished(attemptID(id, 1), engine.Outcome{FailureKind: engine.FailQuota, FailureMessage: message, RetryAt: until})
+	// A concurrent request can fail later without a reset hint.
+	f.k.Finished(attemptID(ids["parallel"], 1), engine.Outcome{FailureKind: engine.FailRateLimit, FailureMessage: "429"})
+	got, err := f.k.Account(a.ID)
+	if err != nil || got.PausedUntil != until.UnixMilli() || got.PauseReason != "额度耗尽："+message {
+		t.Fatalf("missing reset or error detail: %v", err)
+	}
+}

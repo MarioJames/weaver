@@ -102,7 +102,7 @@ type accountColumn struct {
 
 var accountColumns = []accountColumn{
 	{title: "账号", grow: true, weight: 1.9, minW: 112},
-	{title: "状态", width: 80},
+	{title: "状态", width: 96},
 	{title: "用它的候选", grow: true, weight: 1.2, minW: 112},
 	{title: "用量 / 额度", grow: true, weight: 2.2, minW: 176},
 	{title: "剩余 / 重置", grow: true, weight: 0.85, minW: 90},
@@ -199,7 +199,6 @@ func (a *app) accountRow(c *ui.Context, acc account, divider bool) {
 }
 
 func (a *app) accountRowErrors(c *ui.Context, acc account) {
-	a.accountQuotaError(c, acc)
 	for _, key := range accountErrorKeys(acc.ID) {
 		if message := a.errors[key]; message != "" {
 			ui.Column(c).Padding(0, 12, 10, 12).Children(func() { fieldError(c, message) })
@@ -241,7 +240,7 @@ func (a *app) accountCards(c *ui.Context) {
 							ui.Column(c).Grow(1).Basis(0).Children(func() { a.usageRemainingCell(c, acc, 0) })
 						})
 					} else if hasQuotaData(acc) || (acc.LocalLogin && hasQuota(acc)) {
-						ui.Row(c).Gap(16).Children(func() {
+						ui.Row(c).Gap(16).AlignItems(ui.Start).Children(func() {
 							ui.Column(c).Width(240).Gap(2).Children(func() { a.quotaUsedCell(c, acc) })
 							ui.Column(c).Gap(2).Children(func() { a.quotaResetCell(c, acc) })
 						})
@@ -280,45 +279,6 @@ func accountErrorKeys(id string) []string {
 		"account:remove:" + id,
 		"account:pause:" + id,
 	}
-}
-
-func (a *app) accountStatus(c *ui.Context, acc account) {
-	now := time.Now()
-	switch {
-	case !acc.Enabled:
-		display.Tag(c, "已停用", display.TagProps{})
-	case acc.PausedUntil > now.UnixMilli():
-		display.Text(c, pauseLabel(acc), display.TextProps{Type: display.TextWarning, Strong: true, FontSize: detailFontSize})
-		display.Text(c, pauseDetail(acc, now), display.TextProps{FontSize: detailFontSize})
-	default:
-		if acc.Ready {
-			display.Tag(c, "就绪", display.TagProps{Color: display.TagSuccess})
-			return
-		}
-		reason := strings.TrimSpace(acc.ReadyReason)
-		if reason == "" {
-			reason = "服务没有给出原因"
-		}
-		display.Text(c, "未就绪："+reason, display.TextProps{Type: display.TextWarning, FontSize: detailFontSize})
-	}
-}
-
-func pauseLabel(acc account) string {
-	return "已暂停到 " + time.UnixMilli(acc.PausedUntil).Format("01-02 15:04")
-}
-
-func pauseDetail(acc account, now time.Time) string {
-	until := time.UnixMilli(acc.PausedUntil)
-	left := until.Sub(now)
-	if left < 0 {
-		left = 0
-	}
-	reason := strings.TrimSpace(acc.PauseReason)
-	detail := fmt.Sprintf("还剩 %s", countdown(left))
-	if reason != "" {
-		detail += "：" + reason
-	}
-	return detail
 }
 
 func countdown(d time.Duration) string {

@@ -35,23 +35,10 @@ func Factor(snapshot *Snapshot, model string, now time.Time) float64 {
 	}
 	creditFallback := snapshot.Status != statusExhausted && snapshot.Credits.Usable()
 	nowMS := now.UnixMilli()
-	model = strings.ToLower(model)
 	best := 1.0
 	participating := false
 	for _, window := range snapshot.Windows {
-		switch window.Scope {
-		case scopeAccount:
-		case scopeModel:
-			if model == "" || window.Model == "" {
-				continue
-			}
-			if !modelMatchesWindow(model, window.Model) {
-				continue
-			}
-		default:
-			continue
-		}
-		if window.ResetsAt != 0 && window.ResetsAt <= nowMS {
+		if !window.AppliesTo(model, now) {
 			continue
 		}
 		participating = true
@@ -94,6 +81,15 @@ func Factor(snapshot *Snapshot, model string, now time.Time) float64 {
 		return 1
 	}
 	return best
+}
+
+// AppliesTo reports whether a cached window still constrains this model.
+func (w Window) AppliesTo(model string, now time.Time) bool {
+	if w.ResetsAt != 0 && w.ResetsAt <= now.UnixMilli() {
+		return false
+	}
+	return w.Scope == scopeAccount || (w.Scope == scopeModel && model != "" && w.Model != "" &&
+		modelMatchesWindow(strings.ToLower(model), w.Model))
 }
 
 // modelMatchesWindow matches a model name against a window's model label.

@@ -193,13 +193,14 @@ exit 0
 `)
 	a, tt := loginTestOpen(t, s)
 	readyBefore := countText(tt, "就绪")
+	unreadyBefore := countText(tt, "未就绪")
 
 	openAccountMore(t, tt, "Claude 5x Max")
 	click(t, tt, "登录 Claude 5x Max")
 	if !tt.HasText("登录 Claude 5x Max") {
 		t.Fatalf("登录框没有标题：%q", tt.Texts())
 	}
-	if countText(tt, "未就绪") != 1 || !tt.HasText("凭据已过期") {
+	if countText(tt, "未就绪") != unreadyBefore+1 || !tt.HasText("凭据已过期") {
 		t.Fatalf("登录框没有显示当前状态：%q", tt.Texts())
 	}
 	waitFor(t, tt, a, func() bool {
