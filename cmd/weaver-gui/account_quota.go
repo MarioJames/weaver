@@ -179,6 +179,10 @@ func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 		case w.UsedPercent >= 70:
 			color = tk.Warning
 		}
+		percent := fmt.Sprintf("%.0f%%", w.UsedPercent)
+		if w.UsedPercent < 100 && percent == "100%" {
+			percent = fmt.Sprintf("%.1f%%", math.Floor(w.UsedPercent*10)/10)
+		}
 		line := ui.Row(c.Key(i)).Height(quotaLineHeight).Gap(6).Padding(0, 6, 0, 0).AlignItems(ui.Center)
 		line.Children(func() {
 			ui.Column(c).Width(112).Children(func() {
@@ -187,15 +191,15 @@ func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				feedback.Progress(c, float32(w.UsedPercent), feedback.ProgressProps{Size: theme.Middle, Color: color})
 			})
-			ui.Column(c).Width(34).AlignItems(ui.End).Children(func() {
-				display.Text(c, fmt.Sprintf("%.0f%%", w.UsedPercent), display.TextProps{FontSize: detailFontSize}).FontFeatures("tnum").SingleLine()
+			ui.Column(c).Width(42).AlignItems(ui.End).Children(func() {
+				display.Text(c, percent, display.TextProps{FontSize: detailFontSize}).FontFeatures("tnum").SingleLine()
 			})
 		})
 		spoken := w.Label
 		if w.Model != "" {
 			spoken += "（" + w.Model + "）"
 		}
-		line.Label(fmt.Sprintf("%s 已用 %.0f%%", spoken, w.UsedPercent))
+		line.Label(spoken + " 已用 " + percent)
 	}
 	if credits := quotaCreditsOf(acc); credits != nil {
 		val, status, warn := formatCredits(credits)

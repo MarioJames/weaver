@@ -16,22 +16,35 @@ type statusItem struct{ label, value string }
 
 func (a *app) accountStatus(c *ui.Context, acc account) {
 	label, items := a.accountStatusDetails(acc, time.Now())
-	if len(items) == 0 {
-		color := display.TagSuccess
-		if !acc.Enabled {
-			color = ""
-		}
-		display.Tag(c, label, display.TagProps{Color: color})
-		return
+	availabilityTag(c, accountLabel(acc), label, items)
+}
+
+func availabilityTag(c *ui.Context, name, label string, items []statusItem) {
+	color := display.TagWarning
+	switch label {
+	case "就绪", "可用":
+		color = display.TagSuccess
+	case "已停用", "仅指定":
+		color = ""
 	}
 	ui.Row(c).AlignItems(ui.Center).Gap(2).Children(func() {
-		display.Tag(c, label, display.TagProps{Color: display.TagWarning, Size: theme.Small})
-		button := action.ActionIcon(c, lucide.CircleQuestionMark(), action.ActionIconProps{Size: theme.Small}).Label("状态详情 " + accountLabel(acc))
-		statusDescriptions(c, button, items)
+		display.Tag(c, label, display.TagProps{Color: color, Size: theme.Small})
+		if len(items) > 0 {
+			statusHelp(c, name, items)
+		}
 	})
 }
 
+func statusHelp(c *ui.Context, name string, items []statusItem) {
+	button := action.ActionIcon(c, lucide.CircleQuestionMark(), action.ActionIconProps{Size: theme.Small}).Label("状态详情 " + name)
+	statusDescriptions(c, button, items)
+}
+
 func (a *app) accountStatusDetails(acc account, now time.Time) (string, []statusItem) {
+	return a.accountDetailsFor(acc, now, a.snapshot.Workers)
+}
+
+func (a *app) accountDetailsFor(acc account, now time.Time, workers []worker) (string, []statusItem) {
 	var quotaError string
 	if hasQuota(acc) {
 		quotaError = a.errors["account:quota:"+acc.ID]
@@ -51,12 +64,12 @@ func (a *app) accountStatusDetails(acc account, now time.Time) (string, []status
 			items = append(items, statusItem{label, value})
 		}
 	}
-	label, detail := "就绪", ""
+	label, detail, reason := "就绪", "", ""
 	until := acc.PausedUntil
 	paused := until > now.UnixMilli()
 	if paused || !acc.Ready {
 		label, detail = "未就绪", strings.TrimSpace(acc.ReadyReason)
-		reason := "账号检查未通过"
+		reason = "账号检查未通过"
 		if paused {
 			label, detail = "已暂停", strings.TrimSpace(acc.PauseReason)
 			reason = "手动暂停"
@@ -70,33 +83,42 @@ func (a *app) accountStatusDetails(acc account, now time.Time) (string, []status
 				reason, detail = detail, ""
 			}
 		}
-		add("停止原因", reason)
-		if !acc.Ready {
-			add("恢复条件", "账号检查通过")
+		if paused && (reason == "额度耗尽" || (reason == "被限流" && acc.Engine == "agy" && strings.Contains(detail, "Individual quota reached"))) {
+			label, reason = "额度耗尽", "额度耗尽"
 		}
 	}
 
+	var blocked, windows []string
+	var reset int64
 	if acc.Engine == "agy" && acc.Ready && len(quotaWindows(acc)) > 0 {
-		blocked, windows, reset, available := a.agyLimits(acc, now)
-		if len(blocked) > 0 {
-			if !paused {
-				label = "额度耗尽"
-				if available {
-					label = "部分受限"
-				}
-				add("停止原因", "额度耗尽")
-			}
-			add("耗尽窗口", strings.Join(windows, "、"))
-			add("受限候选", strings.Join(blocked, "、"))
-			if paused && reset > until {
-				add("暂停结束", time.UnixMilli(until).Format("2006-01-02 15:04:05"))
-			}
-			until = max(until, reset)
-			if reset == 0 {
-				until = 0
-				add("恢复时间", "待额度刷新后确认")
-			}
+		var available bool
+		blocked, windows, reset, available = agyLimits(acc, workers, now)
+		if len(blocked) > 0 && !available {
+			label = "额度耗尽"
+		} else if len(blocked) > 0 && !paused {
+			label = "部分受限"
 		}
+	}
+	if len(blocked) > 0 {
+		add("停止原因", "额度耗尽")
+		add("耗尽窗口", strings.Join(windows, "、"))
+		add("受限候选", strings.Join(blocked, "、"))
+		if paused && reason != "额度耗尽" {
+			add("暂停原因", reason)
+		}
+		if paused && reset != until {
+			add("暂停结束", time.UnixMilli(until).Format("2006-01-02 15:04:05"))
+		}
+		until = max(until, reset)
+		if reset == 0 {
+			until = 0
+			add("恢复时间", "待额度刷新后确认")
+		}
+	} else {
+		add("停止原因", reason)
+	}
+	if !acc.Ready {
+		add("恢复条件", "账号检查通过")
 	}
 	if until > now.UnixMilli() {
 		end := time.UnixMilli(until)
@@ -112,9 +134,9 @@ func (a *app) accountStatusDetails(acc account, now time.Time) (string, []status
 }
 
 // Only pools used by enabled candidates can stop dispatch on this account.
-func (a *app) agyLimits(acc account, now time.Time) (blocked, windows []string, reset int64, available bool) {
+func agyLimits(acc account, workers []worker, now time.Time) (blocked, windows []string, reset int64, available bool) {
 	var unknown bool
-	for _, w := range a.snapshot.Workers {
+	for _, w := range workers {
 		if !w.Enabled || !slices.Contains(w.Accounts, acc.ID) {
 			continue
 		}

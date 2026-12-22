@@ -1263,7 +1263,7 @@ func TestAccountStatusHover(t *testing.T) {
 	acc.Engine, acc.LocalLogin = "agy", true
 	acc.PausedUntil = time.Now().Add(10 * time.Minute).UnixMilli()
 	message := strings.Repeat("Individual quota reached. ", 12) + "AGY_ERROR: END"
-	acc.PauseReason = "额度耗尽：" + message
+	acc.PauseReason = "被限流：" + message
 	reset := time.Now().Add(4 * time.Hour)
 	acc.Quota = &accountQuota{CheckedAt: time.Now().UnixMilli(), Windows: []quotaWindow{
 		{Scope: "model", Model: "gemini", Label: "5 小时额度", UsedPercent: 100, ResetsAt: reset.UnixMilli()},
@@ -1272,11 +1272,11 @@ func TestAccountStatusHover(t *testing.T) {
 	_, tt := openAccounts(t, f)
 	for _, width := range []int{1280, 780} {
 		tt.SetSize(width, 850)
-		if !tt.HasText("已暂停") || tt.HasText("AGY_ERROR") {
+		if !tt.HasText("额度耗尽") || tt.HasText("已暂停") || tt.HasText("AGY_ERROR") {
 			t.Fatal("error visible before hover or pause missing")
 		}
 		hoverStatus(t, tt, acc.Label)
-		for _, text := range []string{"停止原因", "额度耗尽", "受限候选", "5 小时 · gemini", "恢复时间", reset.Format("2006-01-02 15:04:05"), "剩余时间", "完整报错", message} {
+		for _, text := range []string{"停止原因", "额度耗尽", "暂停结束", "受限候选", "5 小时 · gemini", "恢复时间", reset.Format("2006-01-02 15:04:05"), "剩余时间", "完整报错", message} {
 			if !tt.HasText(text) {
 				t.Fatalf("missing %q at width %d: %v", text, width, tt.Texts())
 			}
@@ -1320,5 +1320,15 @@ func TestAgyStatusTracksEnabledPoolsAndExpiry(t *testing.T) {
 	acc.Quota.Windows[0].ResetsAt = 0
 	if _, items := a.accountStatusDetails(acc, now); !slices.Contains(items, statusItem{"恢复时间", "待额度刷新后确认"}) {
 		t.Fatal(items)
+	}
+}
+
+func TestAccountQuotaNearLimit(t *testing.T) {
+	f := newAccountService(t)
+	acc := f.find("import_e6f3c04da52965f2b7c02668")
+	acc.Quota = &accountQuota{CheckedAt: time.Now().UnixMilli(), Windows: []quotaWindow{{Label: "5 小时额度", UsedPercent: 99.99}}}
+	_, tt := openAccounts(t, f)
+	if _, ok := tt.Find("5 小时额度 已用 99.9%"); !ok || !tt.HasText("99.9%") {
+		t.Fatalf("未用尽的额度不能显示为 100%%: %v", tt.Texts())
 	}
 }

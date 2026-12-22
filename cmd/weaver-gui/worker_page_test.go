@@ -160,6 +160,10 @@ func workersTester(t *testing.T) (*workerRPC, *app, *ui.Tester) {
 }
 func TestWorkerIntelligenceAndInlineSave(t *testing.T) {
 	w, a, tt := workersTester(t)
+	if !tt.HasText("自动调度 2") || tt.HasText("5 · codex_sol_medium") {
+		t.Fatal(tt.Texts())
+	}
+	hoverStatus(t, tt, "调度规则")
 	for _, text := range []string{"6 个候选", "ChatGPT Pro 5x", "5 · codex_sol_medium", "5 · opencode_deepseek"} {
 		if !tt.HasText(text) {
 			t.Fatalf("缺少 %s: %v", text, tt.Texts())
@@ -168,6 +172,8 @@ func TestWorkerIntelligenceAndInlineSave(t *testing.T) {
 	if strings.Contains(strings.Join(tt.Texts(), " "), "import_") {
 		t.Fatal(tt.Texts())
 	}
+	tt.Move(0, 0)
+	tt.Advance(time.Second)
 	edit(t, tt, "opencode_deepseek 能力分", "8.5", true)
 	waitFor(t, tt, a, func() bool { return a.snapshot.Workers[1].Intelligence == 8.5 && !a.busy["worker:opencode_deepseek"] })
 	if a.snapshot.Workers[0].Intelligence != 5 || a.snapshot.Workers[1].Intelligence != 8.5 {
@@ -374,7 +380,11 @@ func TestWorkerUnavailableReasonAndModelRules(t *testing.T) {
 	w.f.mu.Unlock()
 	a.refresh()
 	tt.Frame()
-	if !tt.HasText("codex_sol_medium：已暂停：测试") {
+	if tt.HasText("已暂停：测试") {
+		t.Fatal("错误不应出现在列表中")
+	}
+	hoverStatus(t, tt, "codex_sol_medium")
+	if !tt.HasText("已暂停：测试") {
 		t.Fatal(tt.Texts())
 	}
 	for _, provider := range []string{"", "deepseek", "deepseek-official"} {

@@ -45,7 +45,7 @@ func TestDebaterSections(t *testing.T) {
 					t.Fatalf("missing execution row %s", w.ID)
 				}
 			}
-			for _, text := range []string{"6 个候选", "甲方", "对谈人", "codex · gpt-6-astra", "其余 4 个未评分：只在包指定它时使用。", "ChatGPT Pro 5x", "添加对谈人"} {
+			for _, text := range []string{"6 个候选", "甲方", "对谈人", "codex · gpt-6-astra", "仅指定 4", "ChatGPT Pro 5x", "添加对谈人"} {
 				if !tt.HasText(text) {
 					t.Fatalf("missing %s: %v", text, tt.Texts())
 				}
@@ -59,7 +59,7 @@ func TestDebaterSections(t *testing.T) {
 				}
 			}
 			if both {
-				for _, text := range []string{"claude · fable", "max", "Claude 5x Max", "账号已停用"} {
+				for _, text := range []string{"claude · fable", "max", "Claude 5x Max", "状态详情 乙方"} {
 					if !tt.HasText(text) {
 						t.Fatal(tt.Texts())
 					}
@@ -297,7 +297,7 @@ func TestDebaterSaveBusy(t *testing.T) {
 func TestDebaterNarrowSections(t *testing.T) {
 	_, a, _ := debatersTester(t, true)
 	tt := ui.NewTester(a.view, 760, 1750)
-	for _, text := range []string{"6 个候选", "甲方", "乙方", "codex · gpt-6-astra", "claude · fable", "账号已停用", "其余 4 个未评分"} {
+	for _, text := range []string{"6 个候选", "甲方", "乙方", "codex · gpt-6-astra", "claude · fable", "状态详情 乙方", "仅指定 4"} {
 		if !tt.HasText(text) {
 			t.Fatalf("missing %s: %v", text, tt.Texts())
 		}
@@ -407,5 +407,37 @@ func TestDebaterThreeSeatsAndAgyUI(t *testing.T) {
 		render("候选", "workers-3seat-light.png", 1240, 1480, false)
 		render("候选", "workers-3seat-dark.png", 1240, 1480, true)
 		render("账号", "accounts-agy-light.png", 1280, 1100, false)
+	}
+}
+
+func TestQuotaDetailsForCandidateAndDebater(t *testing.T) {
+	_, a, _ := debatersTester(t, false)
+	now := time.Now()
+	first := account{ID: "first", Label: "North", Engine: "agy", Kind: "subscription", Enabled: true, Ready: true, PausedUntil: now.Add(time.Minute).UnixMilli(), PauseReason: "被限流：AGY_ERROR: full message", Quota: &accountQuota{CheckedAt: now.UnixMilli(), Windows: []quotaWindow{{Scope: "model", Model: "gemini", Label: "7 天额度", UsedPercent: 100, ResetsAt: now.Add(20 * time.Hour).UnixMilli()}}}}
+	second := first
+	second.ID, second.Label, second.PausedUntil = "second", "West", 0
+	second.Quota = &accountQuota{CheckedAt: now.UnixMilli(), Windows: []quotaWindow{{Scope: "model", Model: "gemini", Label: "5 小时额度", UsedPercent: 100, ResetsAt: now.Add(3 * time.Hour).UnixMilli()}}}
+	w := worker{ID: "helium", Engine: "agy", Model: "gemini-helium-xhigh", Enabled: true, Intelligence: 8, Accounts: []string{"first", "second"}, Reason: "AGY_ERROR: clipped…"}
+	seat := w
+	seat.ID, seat.Role, seat.Intelligence = "debater_c", "debater", 0
+	other := w
+	other.ID, other.Model, other.Available, other.Reason = "third_party", "claude-opus", true, ""
+	a.snapshot.Accounts = []account{first, second}
+	a.snapshot.Workers = []worker{w, seat, other}
+	for _, width := range []int{1280, 780} {
+		tt := ui.NewTester(a.view, width, 1200)
+		for _, name := range []string{"helium", "丙方"} {
+			if tt.HasText("AGY_ERROR") || countText(tt, "额度耗尽") != 2 {
+				t.Fatalf("unexpected list: %v", tt.Texts())
+			}
+			hoverStatus(t, tt, name)
+			for _, part := range []string{"7 天 · gemini", "5 小时 · gemini", "AGY_ERROR: full message", "恢复时间"} {
+				if !tt.HasText(part) || tt.HasText("clipped…") {
+					t.Fatalf("%s missing %q: %v", name, part, tt.Texts())
+				}
+			}
+			tt.Move(0, 0)
+			tt.Advance(time.Second)
+		}
 	}
 }
