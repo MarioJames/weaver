@@ -224,3 +224,46 @@ func TestTasksRealDaemonContract(t *testing.T) {
 		t.Fatal("时间线里没有可展开的正文")
 	}
 }
+
+// The manual transition controls call the real service: accepting a package
+// from its drawer and closing the mission from the detail header both survive
+// a read back through the daemon.
+func TestTaskManualTransitionsContract(t *testing.T) {
+	c, mission, _ := taskContractService(t)
+	a := testApp(t, &fakeService{home: c.home})
+	a.page = "任务"
+	tt := ui.NewTester(a.view, 1180, 3000)
+	tasksWait(t, tt, "真实服务契约任务", 5*time.Second)
+	tasksContains(t, tt, "待结论")
+	click(t, tt, "真实服务契约任务")
+	tasksWait(t, tt, "先实现骨架，再拆包。", 5*time.Second)
+
+	click(t, tt, "server")
+	tasksWait(t, tt, "服务接口结果", 5*time.Second)
+	tasksContains(t, tt, "手动流转", "确认采纳")
+	click(t, tt, "确认采纳")
+	tasksWait(t, tt, "待收尾", 5*time.Second)
+	var pkg kernel.Package
+	if err := c.call("package.show", map[string]string{"package": mission + "/server"}, &pkg); err != nil {
+		t.Fatal(err)
+	}
+	if pkg.State != "accepted" {
+		t.Fatalf("server 状态 %q，want accepted", pkg.State)
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	tasksAbsent(t, tt, "手动流转")
+	tasksContains(t, tt, "结束任务")
+	click(t, tt, "结束任务")
+	click(t, tt, "确认结束")
+	tasksWait(t, tt, "已完成", 5*time.Second)
+	tasksAbsent(t, tt, "结束任务")
+	var m kernel.Mission
+	if err := c.call("mission.show", map[string]string{"id": mission}, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.State != "done" || m.ClosedAt == 0 {
+		t.Fatalf("任务没有关闭：%+v", m)
+	}
+}

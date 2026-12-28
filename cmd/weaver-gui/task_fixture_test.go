@@ -328,6 +328,39 @@ func (f *tasksFake) mission(id string) (taskMission, bool) {
 	return taskMission{}, false
 }
 
+// syncMissionLocked derives the mission state and counts from its packages,
+// mirroring the kernel after a manual transition.
+func (f *tasksFake) syncMissionLocked(tl *taskTimeline) {
+	if tl == nil || tl.Mission == nil {
+		return
+	}
+	counts := map[string]int{}
+	for _, p := range tl.Packages {
+		counts[p.State]++
+	}
+	m := tl.Mission
+	m.Counts, m.Total = counts, len(tl.Packages)
+	switch {
+	case m.ClosedAt != 0:
+		m.State = "done"
+	case counts["launching"]+counts["running"] > 0:
+		m.State = "running"
+	case counts["awaiting_verdict"] > 0:
+		m.State = "awaiting_verdict"
+	case counts["failed"] > 0:
+		m.State = "attention"
+	case counts["pending"] > 0:
+		m.State = "blocked"
+	default:
+		m.State = "settled"
+	}
+	for i := range f.missions {
+		if f.missions[i].ID == m.ID {
+			f.missions[i] = *m
+		}
+	}
+}
+
 // edit changes a timeline under the lock the service handlers use.
 func (f *tasksFake) edit(id string, change func(*taskTimeline)) {
 	f.taskMu.Lock()
@@ -470,6 +503,97 @@ func (f *tasksFake) respondTasks(conn net.Conn, req rpc.Request) {
 				result = m
 				break
 			}
+		}
+		f.taskMu.Unlock()
+	case "mission.close":
+		id := str("id")
+		f.taskMu.Lock()
+		if tl := f.timelines[id]; tl != nil && tl.Mission != nil {
+			now := time.Now().UnixMilli()
+			tl.Mission.ClosedAt, tl.Mission.State, tl.Mission.Activity = now, "done", "任务结束"
+			for i := range f.missions {
+				if f.missions[i].ID == id {
+					f.missions[i].ClosedAt, f.missions[i].State, f.missions[i].Activity = now, "done", "任务结束"
+				}
+			}
+			fxAdd(tl, taskEntry{Kind: "closed", At: now})
+			result = *tl.Mission
+		} else {
+			failure = &rpc.Error{Code: "NOT_FOUND", Message: "主任务 " + id + " 不存在"}
+		}
+		f.taskMu.Unlock()
+	case "verdict", "retry", "cancel":
+		ref := str("package")
+		mission, key, _ := strings.Cut(ref, "/")
+		verdict, note := str("verdict"), str("note")
+		f.taskMu.Lock()
+		tl := f.timelines[mission]
+		if key == "" || tl == nil {
+			failure = &rpc.Error{Code: "NOT_FOUND", Message: "工作包 " + ref + " 不存在"}
+			f.taskMu.Unlock()
+			break
+		}
+		var pkg *taskListedPackage
+		for i := range tl.Packages {
+			if tl.Packages[i].Key == key {
+				pkg = &tl.Packages[i]
+				break
+			}
+		}
+		if pkg == nil {
+			failure = &rpc.Error{Code: "NOT_FOUND", Message: "工作包 " + ref + " 不存在"}
+			f.taskMu.Unlock()
+			break
+		}
+		now := time.Now().UnixMilli()
+		switch req.Method {
+		case "verdict":
+			if pkg.State != "awaiting_verdict" {
+				failure = &rpc.Error{Code: "WRONG_STATE", Message: "包 " + key + " 现在的状态不能采纳或退回"}
+				break
+			}
+			if verdict == "accept" {
+				pkg.State, pkg.FinishedAt = "accepted", now
+				fxAdd(tl, taskEntry{Kind: "accepted", At: now, Package: key, Note: note})
+				if p, ok := f.packages[ref]; ok {
+					p.State = "accepted"
+					f.packages[ref] = p
+				}
+				result = taskPackage{Key: key, State: "accepted"}
+			} else if verdict == "return" {
+				if strings.TrimSpace(note) == "" {
+					failure = &rpc.Error{Code: "INVALID", Message: "退回需要说明"}
+					break
+				}
+				pkg.State = "pending"
+				fxAdd(tl, taskEntry{Kind: "returned", At: now, Package: key, Note: note})
+				if p, ok := f.packages[ref]; ok {
+					p.State = "pending"
+					f.packages[ref] = p
+				}
+				result = taskPackage{Key: key, State: "pending"}
+			} else {
+				failure = &rpc.Error{Code: "INVALID", Message: "结论只能是 accept 或 return"}
+			}
+		case "retry":
+			if pkg.State != "failed" {
+				failure = &rpc.Error{Code: "WRONG_STATE", Message: "只有失败的工作包可以重试"}
+				break
+			}
+			pkg.State = "pending"
+			fxAdd(tl, taskEntry{Kind: "retry", At: now, Package: key})
+			result = taskPackage{Key: key, State: "pending"}
+		case "cancel":
+			if pkg.State == "accepted" || pkg.State == "cancelled" {
+				failure = &rpc.Error{Code: "WRONG_STATE", Message: "包 " + key + " 已经结束，不能取消"}
+				break
+			}
+			pkg.State = "cancelled"
+			fxAdd(tl, taskEntry{Kind: "cancelled", At: now, Package: key})
+			result = taskPackage{Key: key, State: "cancelled"}
+		}
+		if failure == nil {
+			f.syncMissionLocked(tl)
 		}
 		f.taskMu.Unlock()
 	default:

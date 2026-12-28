@@ -287,6 +287,37 @@ func (a *app) openArtifacts(s *taskState) {
 	}, nil)
 }
 
+func (a *app) taskCloseMission(s *taskState) {
+	id := s.selected
+	a.action("tasks:close:"+id, func() (string, error) {
+		return "", a.client.call("mission.close", map[string]string{"id": id}, nil)
+	}, nil)
+}
+
+func (a *app) taskVerdict(s *taskState, pkg, verdict, note string) {
+	id := s.selected
+	key := "tasks:transition:" + id + ":" + pkg + ":" + verdict
+	a.action(key, func() (string, error) {
+		return "", a.client.call("verdict", map[string]string{"package": id + "/" + pkg, "verdict": verdict, "note": note}, nil)
+	}, nil)
+}
+
+func (a *app) taskPackageRetry(s *taskState, pkg string) {
+	id := s.selected
+	key := "tasks:transition:" + id + ":" + pkg + ":retry"
+	a.action(key, func() (string, error) {
+		return "", a.client.call("retry", map[string]string{"package": id + "/" + pkg}, nil)
+	}, nil)
+}
+
+func (a *app) taskPackageCancel(s *taskState, pkg string) {
+	id := s.selected
+	key := "tasks:transition:" + id + ":" + pkg + ":cancel"
+	a.action(key, func() (string, error) {
+		return "", a.client.call("cancel", map[string]string{"package": id + "/" + pkg}, nil)
+	}, nil)
+}
+
 func (a *app) taskArchive(s *taskState, id string, archive bool) {
 	method := "mission.unarchive"
 	if archive {

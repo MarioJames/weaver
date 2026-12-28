@@ -40,13 +40,14 @@ type taskHeaderInfo struct {
 }
 
 type taskDetail struct {
-	mission  *taskMission
-	packages []taskListedPackage
-	session  taskSession
-	entries  []taskEntry
-	hasMore  bool
-	loaded   bool
-	err      string
+	mission    *taskMission
+	packages   []taskListedPackage
+	session    taskSession
+	entries    []taskEntry
+	hasMore    bool
+	loaded     bool
+	err        string
+	transition taskTransition
 	// gen counts prepends, so a long poll that started before one is dropped.
 	gen         int
 	loadingMore bool
@@ -85,6 +86,19 @@ type taskDetail struct {
 	packageSeq                  int
 	packageErr, packageKey      string
 	packageData                 taskPackage
+}
+
+// taskTransition is the open manual-transition dialog: a confirmation for
+// closing or cancelling, or the return note for a verdict.
+type taskTransition struct {
+	open  bool
+	kind  string // "close", "return" or "cancel"
+	pkg   string // package key, for return and cancel
+	title string
+	body  string
+	ok    string
+	note  string
+	err   string
 }
 
 type taskState struct {
@@ -126,6 +140,11 @@ func taskNeedsAttention(m taskMission) bool {
 }
 func taskMissionDone(m taskMission) bool {
 	return m.ClosedAt != 0 || m.State == "closed" || m.State == "done" || m.State == "completed"
+}
+
+// taskMissionCanClose: only a mission without active packages can be closed.
+func taskMissionCanClose(m taskMission) bool {
+	return !taskMissionDone(m) && m.Counts["launching"]+m.Counts["running"] == 0
 }
 
 // taskFilterMatches applies a filter to the unarchived list; archived uses its own list.

@@ -286,6 +286,21 @@ func TestTaskScreenshots(t *testing.T) {
 		click(t, tt, "tasks-gui")
 		tasksWait(t, tt, "状态词已分开", 3*time.Second)
 	})
+	run("drawer-package-manual", 1180, 820, false, taskTransitionSetup(map[string]string{"tasks-gui": "awaiting_verdict"}), func(f *tasksFake, tt *ui.Tester) {
+		open(f, tt)
+		tt.Scroll(600, 500, 0, 1300)
+		tt.Advance(time.Second)
+		click(t, tt, "tasks-gui")
+		tasksWait(t, tt, "手动流转", 3*time.Second)
+	})
+	run("modal-return", 1180, 820, false, taskTransitionSetup(map[string]string{"tasks-gui": "awaiting_verdict"}), func(f *tasksFake, tt *ui.Tester) {
+		open(f, tt)
+		tt.Scroll(600, 500, 0, 1300)
+		tt.Advance(time.Second)
+		click(t, tt, "tasks-gui")
+		tasksWait(t, tt, "退回修改", 3*time.Second)
+		click(t, tt, "退回修改")
+	})
 	run("panel-artifacts", 1180, 820, false, nil, func(f *tasksFake, tt *ui.Tester) {
 		open(f, tt)
 		click(t, tt, "产物 2")

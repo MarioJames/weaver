@@ -10,6 +10,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/markdown"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -88,11 +89,21 @@ func (a *app) taskDetailHeader(c *ui.Context, s *taskState) {
 					if artifacts.Clicked() {
 						a.openArtifacts(s)
 					}
+					if taskMissionCanClose(*m) {
+						a.button(c, "tasks:close:"+s.selected, "结束任务", func() {
+							s.d.transition = taskTransition{
+								open: true, kind: "close", title: "结束任务",
+								body: "结束后任务会标记为已完成，不再出现在进行中；已经采纳的工作包保持不变。",
+								ok:   "确认结束",
+							}
+						})
+					}
 					if !m.Archived {
 						a.button(c, "tasks:archive:"+s.selected, "归档", func() { a.taskArchive(s, s.selected, true) })
 					}
 				})
 			})
+			fieldError(c, a.errors["tasks:close:"+s.selected])
 			fieldError(c, a.errors["tasks:archive:"+s.selected])
 			ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.Split)
 			if notice := taskSessionNotice(d); notice != "" {
@@ -571,9 +582,11 @@ func (a *app) taskDrawers(c *ui.Context, s *taskState) {
 	tk := theme.TokensOf(c)
 	key := d.packageKey
 	state := ""
+	pkgState := ""
 	var worker string
 	for _, p := range d.packages {
 		if p.Key == key {
+			pkgState = p.State
 			state, worker = " · "+taskPackageLabel(p.State), p.Worker
 		}
 	}
@@ -586,6 +599,9 @@ func (a *app) taskDrawers(c *ui.Context, s *taskState) {
 				ui.Text(c, worker).FontSize(detailFontSize).TextColor(tk.TextTertiary).SingleLine().Shrink(1).MinWidth(0)
 			})
 			ui.Box(c).Height(1).AlignSelf(ui.Stretch).Background(tk.Split)
+			if pkgState != "" {
+				a.taskPackageTransition(c, s, key, pkgState)
+			}
 			switch {
 			case d.packageLoading:
 				ui.Text(c, "正在读取工作包…").FontSize(labelFontSize).TextColor(tk.TextSecondary)
@@ -610,6 +626,116 @@ func (a *app) taskDrawers(c *ui.Context, s *taskState) {
 			}
 		})
 	})
+	a.taskTransitionModal(c, s)
+}
+
+// taskPackageTransition shows the manual transitions valid for a package's
+// current state. Actions call the same service methods as the CLI.
+func (a *app) taskPackageTransition(c *ui.Context, s *taskState, pkg, state string) {
+	tk := theme.TokensOf(c)
+	base := "tasks:transition:" + s.selected + ":" + pkg + ":"
+	head := func() {
+		ui.Text(c, "手动流转").FontSize(detailFontSize).FontWeight(600).TextColor(tk.TextTertiary)
+	}
+	row := func(buttons func()) {
+		ui.Column(c).Gap(8).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				head()
+				buttons()
+			})
+			for _, verb := range []string{"accept", "return", "retry", "cancel"} {
+				fieldError(c, a.errors[base+verb])
+			}
+		})
+	}
+	switch state {
+	case "awaiting_verdict":
+		row(func() {
+			label := "确认采纳"
+			if a.busy[base+"accept"] {
+				label = "采纳中…"
+			}
+			b := ui.PrimaryButton(c, label)
+			b.Disabled(a.busy[base+"accept"])
+			if b.Clicked() {
+				a.taskVerdict(s, pkg, "accept", "")
+			}
+			a.button(c, base+"return", "退回修改", func() {
+				s.d.transition = taskTransition{
+					open: true, kind: "return", pkg: pkg, title: "退回工作包",
+					body: "退回后工作包会重新排队，退回原因会带进下一次尝试。",
+					ok:   "确认退回",
+				}
+			})
+		})
+	case "failed":
+		row(func() {
+			a.button(c, base+"retry", "重新尝试", func() { a.taskPackageRetry(s, pkg) })
+			a.button(c, base+"cancel", "取消此包", func() {
+				s.d.transition = taskTransition{
+					open: true, kind: "cancel", pkg: pkg, title: "取消工作包",
+					body: "取消后该工作包标记为已取消，不会再执行；若它正在常驻引擎上运行，会话只能被中断，已启动的命令可能仍在运行。",
+					ok:   "确认取消",
+				}
+			})
+		})
+	case "pending", "launching", "running":
+		row(func() {
+			a.button(c, base+"cancel", "取消此包", func() {
+				s.d.transition = taskTransition{
+					open: true, kind: "cancel", pkg: pkg, title: "取消工作包",
+					body: "取消后该工作包标记为已取消，不会再执行；若它正在常驻引擎上运行，会话只能被中断，已启动的命令可能仍在运行。",
+					ok:   "确认取消",
+				}
+			})
+		})
+	}
+}
+
+// taskTransitionModal confirms closing or cancelling, and asks for the reason
+// a package is returned.
+func (a *app) taskTransitionModal(c *ui.Context, s *taskState) {
+	d := &s.d
+	t := &d.transition
+	if t.kind == "" {
+		return
+	}
+	tk := theme.TokensOf(c)
+	ok := feedback.Modal(c, &t.open, feedback.ModalProps{Title: t.title, OkText: t.ok, CancelText: "取消"}, func() {
+		ui.Column(c).Gap(10).Children(func() {
+			ui.Text(c, t.body).FontSize(labelFontSize).LineHeight(1.6).TextColor(tk.TextSecondary).Selectable()
+			if t.kind == "return" {
+				label := ui.Row(c).Children(func() {
+					ui.Text(c, "退回原因").FontSize(detailFontSize).FontWeight(600).TextColor(tk.Text)
+				})
+				field.TextArea(c, &t.note, field.TextAreaProps{
+					Placeholder: "说明哪里需要修改，它会带进下一次尝试",
+					MinRows:     4, MaxRows: 8, Invalid: t.err != "",
+				}).LabelledBy(label)
+				fieldError(c, t.err)
+			}
+		})
+	})
+	if ok {
+		if t.kind == "return" && strings.TrimSpace(t.note) == "" {
+			t.err = "请填写退回原因"
+			return
+		}
+		kind, pkg, note := t.kind, t.pkg, t.note
+		t.open, t.kind, t.note, t.err = false, "", "", ""
+		switch kind {
+		case "close":
+			a.taskCloseMission(s)
+		case "return":
+			a.taskVerdict(s, pkg, "return", note)
+		case "cancel":
+			a.taskPackageCancel(s, pkg)
+		}
+		return
+	}
+	if !t.open {
+		t.kind, t.note, t.err = "", "", ""
+	}
 }
 
 // taskAttempts lists each try in order: the instruction once, every result, and
