@@ -81,6 +81,18 @@ var methods = map[string]handler{
 		All      bool `json:"all"`
 		Archived bool `json:"archived"`
 	}) (any, error) {
+		// Sweep first so querying the list (opening the GUI task page,
+		// its polls, or `weaver mission list`) never returns missions
+		// already past the rolling archive window, instead of relying
+		// only on the 10-minute archiveLoop. AutoArchive keeps its
+		// closed-only rule, so running/settled missions are untouched.
+		// A failed sweep is returned as an error, never as a stale list
+		// presented as success: the daemon reply turns the handler error
+		// into an RPC error, the GUI poll puts it in s.error ("没能读取任务")
+		// and retries on the next poll, and the CLI exits with the error.
+		if err := s.kernel.AutoArchive(); err != nil {
+			return nil, &kernel.Error{Code: "INTERNAL", Message: "自动归档失败，任务列表未刷新：" + err.Error()}
+		}
 		return emptyIfNil(s.kernel.Missions(p.All, p.Archived))
 	}),
 	"mission.show": simple(func(s *Server, p struct {

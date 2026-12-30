@@ -144,6 +144,18 @@ func TestArchiveRules(t *testing.T) {
 	if _, err = f.k.ArchiveMission(done, true); err != nil {
 		t.Fatal(err)
 	}
+	// Re-archiving an already archived mission keeps its original archive time.
+	m, err = f.k.Mission(done)
+	if err != nil || !m.Archived {
+		t.Fatalf("manual archive %+v %v", m, err)
+	}
+	archivedAt := m.ArchivedAt
+	now = now.Add(time.Hour)
+	if p, err := f.k.ArchiveMission(done, true); err != nil {
+		t.Fatal(err)
+	} else if p.ArchivedAt != archivedAt {
+		t.Fatalf("re-archive moved archived_at to %d, want %d", p.ArchivedAt, archivedAt)
+	}
 	list, err := f.k.Missions(true)
 	if err != nil || len(list) != 3 {
 		t.Fatalf("list %d %v", len(list), err)

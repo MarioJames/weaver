@@ -20,6 +20,14 @@ func (k *Kernel) ArchiveMission(id string, archived bool) (*Mission, error) {
 		var at any
 		if archived {
 			at = t.now
+			if m.ArchivedAt != 0 {
+				// Re-archiving keeps the original archive time instead of
+				// overwriting it every time an already archived mission
+				// is archived again (e.g. its detail is opened and the
+				// archive action fires again), which lost the real
+				// archive moment.
+				at = m.ArchivedAt
+			}
 		}
 		if _, err = t.Exec(`UPDATE missions SET archived_at=? WHERE id=?`, at, id); err != nil {
 			return err
