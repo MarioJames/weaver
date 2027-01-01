@@ -45,7 +45,7 @@ func quotaExpiryDate(ms int64) string {
 	return time.UnixMilli(ms).Local().Format("01-02") + " 到期"
 }
 func hasQuota(acc account) bool {
-	return acc.Kind == "subscription" && (acc.Engine == "codex" || acc.Engine == "claude" || acc.Engine == "opencode" || acc.Engine == "agy")
+	return quota.IsOpenCodeGoAPI(acc.Engine, acc.Kind, acc.Provider, acc.BaseURL) || acc.Kind == "subscription" && (acc.Engine == "codex" || acc.Engine == "claude" || acc.Engine == "opencode" || acc.Engine == "agy")
 }
 
 // quotaWindows are the windows of a snapshot that was actually read.
@@ -149,6 +149,9 @@ func quotaWindowLabel(w quotaWindow) string {
 	if w.Model != "" {
 		label += " · " + w.Model
 	}
+	if w.Status == "rate-limited" {
+		label += " · 限流"
+	}
 	return label
 }
 
@@ -161,6 +164,9 @@ func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 	tk := theme.TokensOf(c)
 	if !hasQuotaData(acc) {
 		label := "—"
+		if quota.IsOpenCodeGoAPI(acc.Engine, acc.Kind, acc.Provider, acc.BaseURL) {
+			label = "尚未读取 Go 套餐额度"
+		}
 		if acc.LocalLogin && acc.Quota != nil && acc.Quota.Error == "" {
 			label = "尚未读取额度"
 			if acc.Quota.CheckedAt != 0 {
@@ -174,12 +180,13 @@ func (a *app) quotaUsedCell(c *ui.Context, acc account) {
 	for i, w := range windows {
 		color := tk.Primary
 		switch {
-		case w.UsedPercent >= 90:
+		case w.Status == "rate-limited" || w.UsedPercent >= 90:
 			color = tk.Error
 		case w.UsedPercent >= 70:
 			color = tk.Warning
 		}
 		percent := fmt.Sprintf("%.0f%%", w.UsedPercent)
+
 		if w.UsedPercent < 100 && percent == "100%" {
 			percent = fmt.Sprintf("%.1f%%", math.Floor(w.UsedPercent*10)/10)
 		}

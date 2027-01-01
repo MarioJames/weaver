@@ -16,7 +16,18 @@
 
 ## 额度
 
-优先读取 `credential` 表中 `opencode` Console OAuth 登录（若存在）并只向 `https://opencode.ai/console/api/go/status` 发送其 access token 和 `metadata.orgID`。否则使用 `opencode-go` key 请求 `https://opencode.ai/zen/go/v1/usage` 读取 Go 套餐窗口。两者都不可用或响应形状不认识时，额度显示“未知”并给出安全原因，不把额度读取失败当成账号登录失败。只展示官方只读额度；Go 窗口耗尽不代表免费模型、余额或其他路由不可用。
+优先读取 `credential` 表中 `opencode` Console OAuth 登录（若存在）并只向 `https://opencode.ai/console/api/go/status` 发送其 access token 和 `metadata.orgID`。否则使用 `opencode-go` key 请求 `https://opencode.ai/inference/go/v1/usage` 读取 Go 套餐窗口。两者都不可用或响应形状不认识时，额度显示“未知”并给出安全原因，不把额度读取失败当成账号登录失败。只展示官方只读额度；Go 窗口耗尽不代表免费模型、余额或其他路由不可用。
+
+### API 模式接入 Go 订阅
+
+在账号编辑页选择「使用 Go 官方 API」，或对已有且确认为 Go 的 API 账号仅修改路由配置（不重新传入密钥）：
+
+```sh
+weaver account set <账号> --provider opencode-go --protocol openai-completions --base-url https://opencode.ai/inference/go/openai/v1
+weaver account quota <账号>
+```
+
+只有明确的 Go provider 和官方 HTTPS Go 地址会启用该 API 账号的额度探测；只使用该账号自己的 API key，不读取客户端登录或其他账号。接口返回滚动 5 小时、7 天、每月使用百分比、状态及实际重置时间（非美元消费额）。权限不足、无 Go 资格、格式不正确时显示未知；更换路由/密钥后清除旧额度。普通 API 账号继续独立显示本地运行费用估算。OpenCode 正式 key 若误配到非官方地址不会启动该账号的模型。官方文档：[OpenCode Go Usage](https://opencode.ai/docs/console/go)。
 
 ## 其他接触点
 

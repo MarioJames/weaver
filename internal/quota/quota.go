@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -31,7 +32,7 @@ const (
 	defaultCodexURL             = "https://chatgpt.com/backend-api/wham/usage"
 	defaultCodexResetCreditsURL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
 	defaultClaudeURL            = "https://api.anthropic.com/api/oauth/usage"
-	defaultOpenCodeGoURL        = "https://opencode.ai/zen/go/v1/usage"
+	defaultOpenCodeGoURL        = "https://opencode.ai/inference/go/v1/usage"
 	defaultOpenCodeConsoleURL   = openCodeConsoleRoot + "/api/go/status"
 	defaultAgyLoadCodeAssistURL = "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
 	defaultAgyQuotaURL          = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
@@ -60,6 +61,7 @@ type Window struct {
 	Model           string  `json:"model,omitempty"`           // scope 为 model 时的模型名
 	UsedPercent     float64 `json:"usedPercent"`               // 0–100
 	ResetsAt        int64   `json:"resetsAt,omitempty"`        // Unix 毫秒，0 表示未知
+	Status          string  `json:"status,omitempty"`          // provider-reported meter status, when available
 	DurationMinutes int     `json:"durationMinutes,omitempty"` // 窗口长度，0 表示未知
 }
 
@@ -112,9 +114,10 @@ type Snapshot struct {
 // When SkipRefresh is true (for example, while an engine attempt is actively
 // running on this account), Fetch will not refresh or modify credentials.
 type Source struct {
-	Engine      string
-	AuthDir     string
-	SkipRefresh bool
+	Engine                          string
+	Kind, Provider, BaseURL, APIKey string
+	AuthDir                         string
+	SkipRefresh                     bool
 }
 
 // Error is a quota failure. Kind is one of unsupported, unauthenticated,
@@ -151,17 +154,17 @@ func upstream(message string) *Error  { return quotaError(kindUpstream, message)
 // 15-second timeout and the official provider endpoints.
 type Client struct {
 	HTTP                 *http.Client
-	CodexURL             string                                     // 默认 https://chatgpt.com/backend-api/wham/usage
-	CodexResetCreditsURL string                                     // 默认 https://chatgpt.com/backend-api/wham/rate-limit-reset-credits
-	CodexTokenURL        string                                     // 默认 https://auth.openai.com/oauth/token
-	ClaudeURL            string                                     // 默认 https://api.anthropic.com/api/oauth/usage
-	ClaudeTokenURL       string                                     // 默认 https://platform.claude.com/v1/oauth/token
-	OpenCodeGoURL        string                                     // 默认 https://opencode.ai/zen/go/v1/usage
-	OpenCodeConsoleURL   string                                     // 默认 https://opencode.ai/console/api/go/status
-	AgyLoadCodeAssistURL string                                     // 默认 https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist
-	AgyQuotaURL          string                                     // 默认 https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary
+	CodexURL             string                                          // 默认 https://chatgpt.com/backend-api/wham/usage
+	CodexResetCreditsURL string                                          // 默认 https://chatgpt.com/backend-api/wham/rate-limit-reset-credits
+	CodexTokenURL        string                                          // 默认 https://auth.openai.com/oauth/token
+	ClaudeURL            string                                          // 默认 https://api.anthropic.com/api/oauth/usage
+	ClaudeTokenURL       string                                          // 默认 https://platform.claude.com/v1/oauth/token
+	OpenCodeGoURL        string                                          // 默认 https://opencode.ai/inference/go/v1/usage
+	OpenCodeConsoleURL   string                                          // 默认 https://opencode.ai/console/api/go/status
+	AgyLoadCodeAssistURL string                                          // 默认 https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist
+	AgyQuotaURL          string                                          // 默认 https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary
 	AgyRefreshFunc       func(ctx context.Context, authDir string) error // 测试用钩子；留空调用本机 agy models
-	RefreshAhead         time.Duration                              // 默认 15 分钟；<=0 使用默认值
+	RefreshAhead         time.Duration                                   // 默认 15 分钟；<=0 使用默认值
 }
 
 type endpoint int
@@ -173,6 +176,29 @@ const (
 	endpointOpenCodeConsole
 	endpointAgy
 )
+
+// OpenCodeGoBaseURL is the official OpenAI-compatible Go route.
+const OpenCodeGoBaseURL = "https://opencode.ai/inference/go/openai/v1"
+
+// IsOpenCodeGoAPI checks explicit route selection, not a secret's format.
+// Only this official provider and exact Go endpoint can receive an API key
+// for a Go quota probe; no arbitrary base URL or native account fallback.
+func IsOpenCodeGoAPI(engine, kind, provider, baseURL string) bool {
+	if engine != "opencode" || kind != "api" || provider != "opencode-go" {
+		return false
+	}
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Scheme != "https" || parsed.Host != "opencode.ai" ||
+		parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" ||
+		parsed.RawPath != "" || parsed.Opaque != "" {
+		return false
+	}
+	switch strings.TrimSuffix(parsed.Path, "/") {
+	case "/inference/go/openai/v1", "/zen/go/v1":
+		return true
+	}
+	return false
+}
 
 // Fetch reads the account credential, proactively renews expiring/expired OAuth
 // tokens for Codex and Claude when allowed, and probes the subscription endpoint.
@@ -228,6 +254,15 @@ func (c *Client) Fetch(ctx context.Context, src Source, now time.Time) (*Snapsho
 		redactSnapshot(snap, "claude", cred.token)
 		return snap, nil
 	case "opencode":
+		if src.Kind == "api" {
+			if !IsOpenCodeGoAPI(src.Engine, src.Kind, src.Provider, src.BaseURL) {
+				return nil, unsupported("仅明确选择 OpenCode Go 官方 API 地址的账号支持 Go 套餐额度")
+			}
+			if strings.TrimSpace(src.APIKey) == "" {
+				return nil, unauthenticated("OpenCode Go API 密钥缺失")
+			}
+			return c.fetchOpenCodeGo(ctx, src.APIKey, now)
+		}
 		cred, err := readOpenCodeCredential(ctx, src.AuthDir, now)
 		if err != nil {
 			return nil, err
@@ -246,17 +281,7 @@ func (c *Client) Fetch(ctx context.Context, src Source, now time.Time) (*Snapsho
 			redactSnapshot(snap, "opencode", cred.token, cred.orgID)
 			return snap, nil
 		}
-		payload, err := c.request(ctx, c.openCodeGoURL(), map[string]string{
-			"Authorization": "Bearer " + cred.token,
-			"Accept":        "application/json",
-			"User-Agent":    quotaUserAgent,
-		}, endpointOpenCodeGo)
-		if err != nil {
-			return nil, err
-		}
-		snap := normalizeOpenCodeGo(payload, now)
-		redactSnapshot(snap, "opencode", cred.token)
-		return snap, nil
+		return c.fetchOpenCodeGo(ctx, cred.token, now)
 	case "agy":
 		cred, refreshed, err := c.prepareCredential(ctx, src, now, readAgyCredentialRaw, c.refreshAgy)
 		if err != nil {
@@ -383,6 +408,18 @@ func (c *Client) claudeURL() string {
 		return c.ClaudeURL
 	}
 	return defaultClaudeURL
+}
+
+func (c *Client) fetchOpenCodeGo(ctx context.Context, token string, now time.Time) (*Snapshot, error) {
+	payload, err := c.request(ctx, c.openCodeGoURL(), map[string]string{
+		"Authorization": "Bearer " + token, "Accept": "application/json", "User-Agent": quotaUserAgent,
+	}, endpointOpenCodeGo)
+	if err != nil {
+		return nil, err
+	}
+	snap := normalizeOpenCodeGo(payload, now)
+	redactSnapshot(snap, "opencode", token)
+	return snap, nil
 }
 
 func (c *Client) openCodeGoURL() string {

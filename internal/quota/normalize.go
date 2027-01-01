@@ -587,7 +587,7 @@ func normalizeOpenCodeGo(payload any, now time.Time) *Snapshot {
 			continue
 		}
 		percent, ok := number(slot["percent"])
-		if !ok {
+		if !ok || percent > 100 || math.Trunc(percent) != percent {
 			incomplete = true
 			continue
 		}
@@ -604,6 +604,7 @@ func normalizeOpenCodeGo(payload any, now time.Time) *Snapshot {
 			Label:           definition.label,
 			Scope:           scopeAccount,
 			UsedPercent:     percent,
+			Status:          status,
 			ResetsAt:        resetsAt,
 			DurationMinutes: definition.duration,
 		})

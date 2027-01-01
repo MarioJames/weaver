@@ -201,6 +201,11 @@ func (k *Kernel) UpdateAccount(id string, patch AccountPatch) (*Account, error) 
 				}
 			}
 		}
+		if a.Kind == "api" && (patch.APIKey != nil || patch.Config != nil || patch.BaseURL != nil || patch.Provider != nil || patch.Protocol != nil) {
+			if _, err := t.Exec("UPDATE accounts SET quota='',quota_checked_at=0,quota_error='' WHERE id=?", id); err != nil {
+				return err
+			}
+		}
 		if patch.Enabled != nil {
 			if err := set("enabled", b2i(*patch.Enabled)); err != nil {
 				return err
@@ -302,7 +307,7 @@ func (k *Kernel) Accounts() ([]*Account, error) {
 			if a.LocalLogin = login.UsesLocalLogin(); a.LocalLogin {
 				a.AuthDir = login.LocalLoginDir()
 			}
-			if supportsQuota(a.Engine, a.Kind) {
+			if supportsQuota(a.Engine, a.Kind, a.Provider, a.BaseURL) {
 				a.Quota = quotaView(quotaText, quotaChecked, quotaError, k.now())
 				if a.LocalLogin && a.Engine != "agy" {
 					a.Quota.Factor = 1
