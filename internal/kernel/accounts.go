@@ -366,6 +366,20 @@ func (k *Kernel) CheckAccounts(ids ...string) {
 	for _, a := range accounts {
 		ready, reason := k.check(a)
 		k.report("account-check", a.ID, func(t *tx) error {
+			// The account check runs outside the database lock, and a batch
+			// can contain slow native logins. An edit may already have run
+			// and committed a newer single-account check. Never let the
+			// old route or credential snapshot overwrite the new readiness.
+			latest, err := accountSecrets(t, a.ID)
+			if err != nil {
+				if AsError(err).Code == "NOT_FOUND" {
+					return nil
+				}
+				return err
+			}
+			if latest != a {
+				return nil
+			}
 			return t.recordAccountCheck(a, ready, reason)
 		})
 	}
