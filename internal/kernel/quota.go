@@ -24,7 +24,10 @@ type AccountQuota struct {
 	Factor       float64             `json:"factor"`
 }
 
-func supportsQuota(engine, kind string) bool {
+func supportsQuota(engine, kind, provider, baseURL string) bool {
+	if quota.IsOpenCodeGoAPI(engine, kind, provider, baseURL) {
+		return true
+	}
 	return kind == "subscription" && (engine == "codex" || engine == "claude" || engine == "opencode" || engine == "agy")
 }
 func parseQuota(raw string) *quota.Snapshot {
@@ -53,8 +56,8 @@ func (k *Kernel) refreshQuota(ctx context.Context, id string) (*Account, error) 
 	if err != nil {
 		return nil, err
 	}
-	if !supportsQuota(a.Engine, a.Kind) {
-		return nil, errf("UNSUPPORTED", "只有 Codex、Claude、OpenCode、Antigravity 的订阅账号有额度窗口")
+	if !supportsQuota(a.Engine, a.Kind, a.Provider, a.BaseURL) {
+		return nil, errf("UNSUPPORTED", "只有支持的订阅账号或明确配置的 OpenCode Go 官方 API 账号有额度窗口")
 	}
 	var active int
 	_ = k.read(func() error {
@@ -87,6 +90,21 @@ func (k *Kernel) refreshQuota(ctx context.Context, id string) (*Account, error) 
 		}
 	}
 	err = k.write(func(t *tx) error {
+		// Network I/O preceded this transaction. Do not attach a stale probe
+		// to a replaced API credential or a newly selected route.
+		if a.Kind == "api" {
+			latest, err := accountSecrets(t, id)
+			if err != nil {
+				return err
+			}
+			if latest != a {
+				return errf("CONFLICT", "账号配置已变化，请重新读取额度")
+			}
+			if fetchErr != nil {
+				_, err := t.Exec("UPDATE accounts SET quota='',quota_checked_at=0,quota_error=? WHERE id=?", message, id)
+				return err
+			}
+		}
 		if fetchErr != nil {
 			_, err := t.Exec("UPDATE accounts SET quota_error=? WHERE id=?", message, id)
 			return err
@@ -101,7 +119,7 @@ func (k *Kernel) refreshQuota(ctx context.Context, id string) (*Account, error) 
 }
 
 func (k *Kernel) fetchAccountQuota(ctx context.Context, a engine.Account, active bool) (*quota.Snapshot, error) {
-	source := quota.Source{Engine: a.Engine, AuthDir: a.AuthDir, SkipRefresh: active}
+	source := quota.Source{Engine: a.Engine, AuthDir: a.AuthDir, SkipRefresh: active, Kind: a.Kind, Provider: a.Provider, BaseURL: a.BaseURL, APIKey: a.APIKey}
 	if a.UsesLocalLogin() {
 		if a.Engine == "agy" && a.LocalLoginDir() == "" {
 			output, err := a.ReadLocalAgyUsage(ctx)
@@ -145,7 +163,7 @@ func (k *Kernel) refreshQuotas(ctx context.Context, id string, enabledOnly bool)
 	}
 	out := []*Account{}
 	for _, a := range accounts {
-		if !supportsQuota(a.Engine, a.Kind) || (enabledOnly && !a.Enabled) {
+		if !supportsQuota(a.Engine, a.Kind, a.Provider, a.BaseURL) || (enabledOnly && !a.Enabled) {
 			continue
 		}
 		if ctx.Err() != nil {

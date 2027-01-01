@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/MarioJames/weaver/internal/quota"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -231,6 +232,20 @@ func (a *app) accountFormBody(c *ui.Context, f *accountForm) {
 }
 
 func (a *app) apiAccountFields(c *ui.Context, f *accountForm) {
+	if f.Engine == "opencode" {
+		formRow(c, "OpenCode Go", func(label ui.Element) {
+			formFieldStack(c, func() {
+				if action.Button(c, "使用 Go 官方 API", action.ButtonProps{Size: theme.Small}).Clicked() {
+					f.Provider = "opencode-go"
+					f.Protocol = "openai-completions"
+					f.BaseURL = quota.OpenCodeGoBaseURL
+					f.BaseURLErr = ""
+					f.ProviderErr = ""
+				}
+				formHelp(c, "Go 订阅 API 密钥请选择官方 Go 接口，可读取 5 小时、7 天及每月套餐额度。")
+			})
+		})
+	}
 	formRow(c, "API 密钥", func(label ui.Element) {
 		formFieldStack(c, func() {
 			field.InputPassword(c, &f.APIKey, field.InputProps{Size: theme.Small}).FontSize(labelFontSize).Label("API 密钥").LabelledBy(label)

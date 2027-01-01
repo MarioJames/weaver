@@ -169,7 +169,7 @@ func (a *app) accountRow(c *ui.Context, acc account, divider bool) {
 			accountCell(c, 2, func(cell ui.Element) {
 				a.accountCandidates(c, acc)
 			})
-			if acc.Kind == "api" {
+			if acc.Kind == "api" && !hasQuota(acc) {
 				accountCell(c, 3, func(cell ui.Element) { a.usageSpentCell(c, acc, 0) })
 				accountCell(c, 4, func(cell ui.Element) { a.usageRemainingCell(c, acc, 0) })
 			} else {
@@ -234,12 +234,12 @@ func (a *app) accountCards(c *ui.Context) {
 						}
 					})
 					ui.Column(c).Gap(3).AlignItems(ui.Start).Children(func() { a.accountStatus(c, acc) })
-					if acc.Kind == "api" {
+					if acc.Kind == "api" && !hasQuota(acc) {
 						ui.Row(c).Gap(28).Children(func() {
 							ui.Column(c).Grow(1).Basis(0).Children(func() { a.usageSpentCell(c, acc, 0) })
 							ui.Column(c).Grow(1).Basis(0).Children(func() { a.usageRemainingCell(c, acc, 0) })
 						})
-					} else if hasQuotaData(acc) || (acc.LocalLogin && hasQuota(acc)) {
+					} else if hasQuota(acc) {
 						ui.Row(c).Gap(16).AlignItems(ui.Start).Children(func() {
 							ui.Column(c).Width(240).Gap(2).Children(func() { a.quotaUsedCell(c, acc) })
 							ui.Column(c).Gap(2).Children(func() { a.quotaResetCell(c, acc) })

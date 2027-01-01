@@ -666,7 +666,7 @@ func TestDefaultEndpoints(t *testing.T) {
 	if got := client.claudeTokenURL(); got != "https://platform.claude.com/v1/oauth/token" {
 		t.Errorf("claude token URL = %q", got)
 	}
-	if got := client.openCodeGoURL(); got != "https://opencode.ai/zen/go/v1/usage" {
+	if got := client.openCodeGoURL(); got != "https://opencode.ai/inference/go/v1/usage" {
 		t.Errorf("opencode Go URL = %q", got)
 	}
 	if got := client.openCodeConsoleURL(); got != "https://opencode.ai/console/api/go/status" {

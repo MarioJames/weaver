@@ -61,10 +61,10 @@ const usage = `weaver：需求开发的调度引擎。主任务拆成工作包�
   weaver cancel (--package <包> | --mission <主任务>)
 
 账号、候选与引擎
-  weaver account quota [<账号>]  读取订阅账号的额度窗口（已用百分比、重置时间）与额度系数
+  weaver account quota [<账号>]  读取订阅或 OpenCode Go 官方 API 账号的额度窗口（已用百分比、重置时间）与额度系数
   weaver account list | check [<账号>] | login <账号> | pause <账号> --for 30m [--reason <原因>] | resume <账号> | remove <账号>
   weaver account add --engine <引擎> --kind subscription|api [--id <ID>] [--label <名称>] [--auth-dir <目录>] [--api-key-env <环境变量名>] [--base-url <地址>] [--provider <名称>] [--protocol <协议>]
-  weaver account set <账号> [--label <名称>] [--enabled true|false] [--api-key-env <环境变量名>] [--base-url <地址>]
+  weaver account set <账号> [--label <名称>] [--enabled true|false] [--api-key-env <环境变量名>] [--base-url <地址>] [--provider <名称>] [--protocol <协议>]
   weaver account config <账号>                  读回渠道配置（不含密钥）
   weaver account models <账号>                  从渠道接口拉取模型清单
   weaver account usage <账号> [--balance <美元>] [--clear-balance] [--alert-below <美元>] [--clear-alert]

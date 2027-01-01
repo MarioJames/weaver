@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/MarioJames/weaver/internal/quota"
 )
 
 // launchCtx carries one attempt's command line while it is being built.
@@ -223,6 +226,9 @@ var specs = map[string]*spec{
 		},
 		ready: func(a Account) (bool, string) {
 			if a.Kind == "api" {
+				if err := validateOpenCodeAPIRoute(a); err != nil {
+					return false, err.Error()
+				}
 				return apiReady(a)
 			}
 			info, err := os.Lstat(filepath.Join(a.AuthDir, "opencode.db"))
@@ -431,7 +437,33 @@ func codexSubscriptionOptions(a Account) (map[string]string, []string) {
 
 // opencodeEnv builds the environment for a cold run or a resident server.
 // dir is a private directory that receives the generated opencode.json.
+// An explicit Go route must use its official endpoint. The native
+// OpenCode key prefix is only a negative misconfiguration check, never
+// permission to send a key to a different origin or select Go automatically.
+func validateOpenCodeAPIRoute(a Account) error {
+	if a.Kind != "api" {
+		return nil
+	}
+	if a.Provider == "opencode-go" {
+		if !quota.IsOpenCodeGoAPI(a.Engine, a.Kind, a.Provider, a.BaseURL) ||
+			(a.Protocol != "" && a.Protocol != "openai-completions") {
+			return errors.New("OpenCode Go API 请使用官方 Go 接口与 openai-completions 协议")
+		}
+	}
+	if strings.HasPrefix(a.APIKey, "oc_sk_") {
+		parsed, err := url.Parse(a.BaseURL)
+		if err != nil || parsed.Scheme != "https" || parsed.Host != "opencode.ai" ||
+			parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+			return errors.New("OpenCode 官方 API 密钥的接口地址不正确，请选择官方 OpenCode 接口")
+		}
+	}
+	return nil
+}
+
 func opencodeEnv(a Account, model, dir string) (map[string]string, error) {
+	if err := validateOpenCodeAPIRoute(a); err != nil {
+		return nil, err
+	}
 	config := map[string]any{}
 	if a.Config != "" {
 		if err := json.Unmarshal([]byte(a.Config), &config); err != nil {

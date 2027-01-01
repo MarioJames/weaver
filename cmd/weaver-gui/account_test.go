@@ -1332,3 +1332,23 @@ func TestAccountQuotaNearLimit(t *testing.T) {
 		t.Fatalf("未用尽的额度不能显示为 100%%: %v", tt.Texts())
 	}
 }
+
+func TestOpenCodeGoAPIQuotaVisibleAndRefresh(t *testing.T) {
+	f := newAccountService(t)
+	f.data.Accounts = append(f.data.Accounts, account{ID: "go-api", Engine: "opencode", Kind: "api", Label: "Go API fixture", Provider: "opencode-go", BaseURL: "https://opencode.ai/inference/go/openai/v1", Protocol: "openai-completions", Enabled: true, Ready: true, HasAPIKey: true, Quota: &accountQuota{Status: "unknown"}})
+	a, tt := openAccounts(t, f)
+	if !tt.HasText("尚未读取 Go 套餐额度") {
+		t.Fatal("Go API quota placeholder missing")
+	}
+	openAccountMore(t, tt, "Go API fixture")
+	click(t, tt, "刷新额度 Go API fixture")
+	waitFor(t, tt, a, func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.quotaCalls == 1 && !a.busy["account:quota:go-api"]
+	})
+	tt.Frame()
+	if _, ok := tt.Find("5 小时额度 已用 42%"); !ok {
+		t.Fatal("Go API account quota refresh not shown")
+	}
+}
